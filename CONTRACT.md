@@ -1,6 +1,6 @@
-# Our Day — Contract
+# Day Board — Contract
 
-> The team's shared description of what Our Day must do, functional and non-functional.
+> The team's shared description of what Day Board must do, functional and non-functional.
 > Requirements are stated as capabilities, not implementation details, so the same Contract can judge the
 > current HTML prototype, the native iPad/iPhone apps, and any later port.
 >
@@ -59,7 +59,7 @@ These words are the system metaphor. Use them in UI copy, tests, issues, and cod
 | ID | Capability |
 |---|---|
 | DEV-1 | **Fridge display setup.** The fridge iPad is mounted landscape, cool and stable on or near the fridge, wired with a right-angle cable, and chosen around a recent iPad with an 80% charge limit to protect battery health. |
-| DEV-2 | **Single-app kiosk.** For final fridge use the iPad runs locked to Our Day in Single App Mode deployed via free Apple Configurator supervision (no MDM needed), and returns to the app automatically after a restart or power loss. Guided Access is acceptable for development and testing. Autonomous Single App Mode is not required. |
+| DEV-2 | **Single-app kiosk.** For final fridge use the iPad runs locked to Day Board in Single App Mode deployed via free Apple Configurator supervision (no MDM needed), and returns to the app automatically after a restart or power loss. Guided Access is acceptable for development and testing. Autonomous Single App Mode is not required. |
 | DEV-3 | **Sleep and wake.** The screen stays on during use; the hardware top button may put the iPad to sleep and wake it under Single App Mode. No app-scheduled blackout is required. Waking returns to the schedule; if iPadOS requires a lock-screen swipe or passcode, that is the accepted fallback (an in-app blackout Wake screen remains an optional alternative). |
 | DEV-4 | **Readable, fast family UX.** The display reads comfortably from across the kitchen and feels fast and clear for two strong readers aged 10 and 13; good UX comes before an icon-first aesthetic, though icons may be used as visual anchors. |
 
@@ -165,7 +165,7 @@ These words are the system metaphor. Use them in UI copy, tests, issues, and cod
 ### Extracted from
 
 - Session: OpenCode `ses_d7f9205ffffe08j7B9C9T9dCYD`, **"Fridge iPad homeschool scheduling"**, directory
-  `/Users/nilbus/git/family-schedule`, created 2026-12-16 12:57, last updated 15:31.
+  `/Users/nilbus/git/day-board`, created 2026-12-16 12:57, last updated 15:31.
 - **Pre-compaction (before seq 2531):**
   - Initial request: a fridge-mounted iPad app that keeps the screen on, shows the family's homeschool day schedule, lets parents offset/shift the schedule from a phone (pushing downstream blocks), and lets kids tick blocks off; research of existing options.
   - Added verbal feedback button for anyone at the iPad.

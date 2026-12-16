@@ -1,4 +1,4 @@
-# Our Day — Agent Working Agreement
+# Day Board — Agent Working Agreement
 
 Every agent working in this repository follows these rules. They make the Contract in
 [`CONTRACT.md`](CONTRACT.md) the default guardrail, even without external CI.

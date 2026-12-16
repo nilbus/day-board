@@ -1,5 +1,5 @@
 /*
- * Our Day — scheduling engine for the clickable mockup.
+ * Day Board — scheduling engine for the clickable mockup.
  * Pure-ish helpers + seed data. Works in the browser and in Node for quick tests.
  */
 (function (global) {

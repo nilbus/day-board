@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Our Day — clickable mockup UI
+   Day Board — clickable mockup UI
    ========================================================================== */
 (function () {
   'use strict';
@@ -1917,7 +1917,7 @@
 
       <div class="p-card">
         <div class="p-card-title">${ic('info', 14)} About this mockup</div>
-        <p class="about-copy"><strong>Our Day</strong> is a clickable HTML prototype for family feedback — not the real apps yet. Both devices share state in this tab and everything resets when you refresh. Microphone audio is real when your browser allows it; transcripts are simulated here and clearly labeled, because the real app will use on-device Speech. Sample family: Locke, Ed, and two parents.</p>
+        <p class="about-copy"><strong>Day Board</strong> is a clickable HTML prototype for family feedback — not the real apps yet. Both devices share state in this tab and everything resets when you refresh. Microphone audio is real when your browser allows it; transcripts are simulated here and clearly labeled, because the real app will use on-device Speech. Sample family: Locke, Ed, and two parents.</p>
         <div class="more-actions">
           <button type="button" class="btn btn-ghost" data-phone-action="open-guide">${ic('sparkles', 14)} Try this guide</button>
           <button type="button" class="btn btn-ghost" data-phone-action="reset-demo">${ic('rotate', 14)} Reset demo</button>

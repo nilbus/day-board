@@ -2,7 +2,7 @@
 'use strict';
 
 /*
- * Zero-dependency Gherkin runner for the Our Day Contract.
+ * Zero-dependency Gherkin runner for the Day Board Contract.
  *
  * The feature files are the single shared Contract for every implementation.
  * An implementation appears in implementations.json and is run either through:

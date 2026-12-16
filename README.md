@@ -1,8 +1,8 @@
-# Our Day — clickable mockup
+# Day Board — clickable mockup
 
-![Our Day mockup — fridge iPad and parent iPhone](preview.png)
+![Day Board mockup — fridge iPad and parent iPhone](preview.png)
 
-A no-build, mostly-functional HTML prototype of the fridge-iPad family schedule + parent-iPhone companion, built for family feedback **before** we write the native SwiftUI apps. Working name: **Our Day**.
+A no-build, mostly-functional HTML prototype of the fridge-iPad family schedule + parent-iPhone companion, built for family feedback **before** we write the native SwiftUI apps. Named **Day Board**.
 
 ## Run it
 

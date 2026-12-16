@@ -1,4 +1,4 @@
-# Our Day — executable Contract
+# Day Board — executable Contract
 
 The requirements live in [`../CONTRACT.md`](../CONTRACT.md). This directory makes them executable.
 
