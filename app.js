@@ -1571,6 +1571,18 @@
       </div>`;
   }
 
+  function phoneModeStripHtml() {
+    return `
+      <div class="p-card phone-mode-strip">
+        <span class="mode-icon small">${ic(state.ipadMode === 'homeschool' ? 'sun' : 'list', 17)}</span>
+        <strong class="pms-title">Fridge iPad</strong>
+        <div class="seg compact pms-seg" role="group" aria-label="Switch iPad mode">
+          <button type="button" class="${state.ipadMode === 'homeschool' ? 'active' : ''}" data-phone-action="set-mode" data-mode="homeschool">Homeschool</button>
+          <button type="button" class="${state.ipadMode === 'chores' ? 'active' : ''}" data-phone-action="set-mode" data-mode="chores">Chores</button>
+        </div>
+      </div>`;
+  }
+
   function renderPhoneToday() {
     const qs = state.quickShift;
     const chips = [-15, -10, -5, 5, 10, 15];
@@ -1583,14 +1595,7 @@
         ${avatar('parent', 34)}
       </header>
 
-      <div class="p-card phone-mode-strip">
-        <span class="mode-icon small">${ic(state.ipadMode === 'homeschool' ? 'sun' : 'list', 17)}</span>
-        <strong class="pms-title">Fridge iPad</strong>
-        <div class="seg compact pms-seg" role="group" aria-label="Switch iPad mode">
-          <button type="button" class="${state.ipadMode === 'homeschool' ? 'active' : ''}" data-phone-action="set-mode" data-mode="homeschool">Homeschool</button>
-          <button type="button" class="${state.ipadMode === 'chores' ? 'active' : ''}" data-phone-action="set-mode" data-mode="chores">Chores</button>
-        </div>
-      </div>
+      ${phoneModeStripHtml()}
 
       <div class="p-card quick-shift-compact" id="quickShiftCard">
         <div class="p-card-title">${ic('clock', 13)} Quick shift <span class="spacer"></span><span class="quick-sub">family-wide</span></div>
@@ -1707,6 +1712,7 @@
           <p class="p-sub">Kids can Take or Done on the iPad. Done items drop to the section below and can be undone until you clear them.</p>
         </div>
       </header>
+      ${phoneModeStripHtml()}
       <div class="p-chores-top">
         <button type="button" class="btn btn-primary" data-phone-action="add-chore">${ic('plus', 15, 2.5)} Add chore</button>
         <button type="button" class="btn btn-ghost" data-phone-action="clear-done" ${done.length ? '' : 'disabled'}>Clear Done${done.length ? ` (${done.length})` : ''}</button>
