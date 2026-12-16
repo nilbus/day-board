@@ -188,4 +188,207 @@ function t(blocks, id) { const b = block(blocks, id); return [b.start, b.start +
   assert.equal(E.validateSchedule(tq2.blocks).ok, true);
 }
 
+// Flow: headline drag of Duolingo to 10:15 pushes Ed's Math and Handwriting around
+// the fixed Everyone events without moving them or touching Locke's lane.
+{
+  const d = seed();
+  const r = E.applyFlowEdit(d.todayBlocks, 'ed-duolingo', { start: 615 }, { simNow: d.simNow });
+  assert.equal(r.ok, true);
+  assert.equal(E.validateSchedule(r.blocks).ok, true);
+  assert.deepEqual(t(r.blocks, 'ed-la'), [560, 610]); // active block stays put
+  assert.deepEqual(t(r.blocks, 'ed-duolingo'), [615, 645]);
+  assert.deepEqual(t(r.blocks, 'ed-math'), [645, 690]);
+  assert.deepEqual(t(r.blocks, 'hike'), [690, 750]); // Everyone stays
+  assert.deepEqual(t(r.blocks, 'lunch'), [750, 780]); // Everyone stays
+  assert.deepEqual(t(r.blocks, 'ed-hand'), [780, 800]); // skipped past Hike + Lunch
+  assert.deepEqual(t(r.blocks, 'ed-piano'), [840, 870]);
+  assert.deepEqual(t(r.blocks, 'ed-scripture'), [870, 915]);
+  assert.deepEqual(t(r.blocks, 'locke-la'), [600, 645]);
+  assert.deepEqual(t(r.blocks, 'locke-typing'), [645, 675]);
+  assert.deepEqual(t(r.blocks, 'locke-reading'), [780, 810]);
+  assert.deepEqual(t(r.blocks, 'locke-hand'), [870, 915]);
+  assert.deepEqual(t(r.blocks, 'starwars'), [915, 1035]);
+  assert.deepEqual(r.movedEveryoneIds, []);
+  assert.deepEqual(r.pushedLaneIds, ['ed-math', 'ed-hand']);
+
+  // Pure: base blocks are not mutated.
+  assert.deepEqual(t(d.todayBlocks, 'ed-duolingo'), [780, 810]);
+  assert.deepEqual(t(d.todayBlocks, 'ed-math'), [610, 655]);
+}
+
+// Flow: dragging a lane event onto an Everyone event pushes it and cascades the
+// following Everyone chain; lane events then flow around the moved Everyone events.
+{
+  const d = seed();
+  const ontoHike = E.applyFlowEdit(d.todayBlocks, 'ed-duolingo', { start: 690 }, { simNow: d.simNow });
+  assert.equal(ontoHike.ok, true);
+  assert.equal(E.validateSchedule(ontoHike.blocks).ok, true);
+  assert.deepEqual(t(ontoHike.blocks, 'ed-duolingo'), [690, 720]);
+  assert.deepEqual(t(ontoHike.blocks, 'hike'), [720, 780]);
+  assert.deepEqual(t(ontoHike.blocks, 'lunch'), [780, 810]);
+  assert.deepEqual(t(ontoHike.blocks, 'locke-reading'), [810, 840]);
+  assert.deepEqual(t(ontoHike.blocks, 'ed-scripture'), [870, 915]);
+  assert.deepEqual(t(ontoHike.blocks, 'starwars'), [915, 1035]);
+  assert.deepEqual(ontoHike.movedEveryoneIds, ['hike', 'lunch']);
+  assert.deepEqual(ontoHike.pushedLaneIds, ['locke-reading']);
+
+  // Indirect push: pushed lane events flow around Everyone events without moving them.
+  const offset = E.applyFlowEdit(d.todayBlocks, 'ed-duolingo', { start: 705 }, { simNow: d.simNow });
+  assert.equal(offset.ok, true);
+  assert.equal(E.validateSchedule(offset.blocks).ok, true);
+  assert.deepEqual(t(offset.blocks, 'ed-duolingo'), [705, 735]);
+  assert.deepEqual(t(offset.blocks, 'hike'), [735, 795]);
+  assert.deepEqual(t(offset.blocks, 'lunch'), [795, 825]);
+  assert.deepEqual(t(offset.blocks, 'locke-reading'), [870, 900]); // skips past Lunch, then pin
+  assert.deepEqual(t(offset.blocks, 'locke-hand'), [1035, 1080]); // then skips past Star Wars
+  assert.deepEqual(t(offset.blocks, 'starwars'), [915, 1035]); // Everyone not directly hit stays
+  assert.deepEqual(t(offset.blocks, 'locke-scripture'), [840, 870]);
+  assert.equal(offset.movedEveryoneIds.includes('starwars'), false);
+}
+
+// Flow: collision-only for Everyone drags — only overlapped events move; spare room stays.
+{
+  const d = seed();
+  const earlier = E.applyFlowEdit(d.todayBlocks, 'hike', { start: 675 }, { simNow: d.simNow });
+  assert.equal(earlier.ok, true);
+  assert.equal(E.validateSchedule(earlier.blocks).ok, true);
+  assert.deepEqual(t(earlier.blocks, 'hike'), [675, 735]);
+  assert.deepEqual(t(earlier.blocks, 'lunch'), [750, 780]);
+  assert.deepEqual(t(earlier.blocks, 'starwars'), [915, 1035]);
+  assert.deepEqual(earlier.changes.map((c) => c.id), ['hike']);
+
+  const later = E.applyFlowEdit(d.todayBlocks, 'hike', { start: 705 }, { simNow: d.simNow });
+  assert.equal(later.ok, true);
+  assert.equal(E.validateSchedule(later.blocks).ok, true);
+  assert.deepEqual(t(later.blocks, 'hike'), [705, 765]);
+  assert.deepEqual(t(later.blocks, 'lunch'), [765, 795]); // only overlapped Everyone moves
+  assert.deepEqual(t(later.blocks, 'locke-reading'), [795, 825]);
+  assert.deepEqual(t(later.blocks, 'ed-duolingo'), [795, 825]);
+  assert.deepEqual(t(later.blocks, 'starwars'), [915, 1035]);
+  assert.deepEqual(later.movedEveryoneIds, ['lunch']);
+}
+
+// Flow: resizing Everyone later pushes the chain; shrinking pulls both lanes up to pins.
+{
+  const d = seed();
+  const grow = E.applyFlowEdit(d.todayBlocks, 'hike', { duration: 90 }, { simNow: d.simNow });
+  assert.equal(grow.ok, true);
+  assert.equal(E.validateSchedule(grow.blocks).ok, true);
+  assert.deepEqual(t(grow.blocks, 'hike'), [690, 780]);
+  assert.deepEqual(t(grow.blocks, 'lunch'), [780, 810]);
+  assert.deepEqual(t(grow.blocks, 'locke-reading'), [810, 840]);
+  assert.deepEqual(t(grow.blocks, 'ed-duolingo'), [810, 840]);
+  assert.deepEqual(t(grow.blocks, 'locke-scripture'), [840, 870]);
+  assert.deepEqual(t(grow.blocks, 'starwars'), [915, 1035]);
+
+  const shrink = E.applyFlowEdit(d.todayBlocks, 'hike', { duration: 30 }, { simNow: d.simNow });
+  assert.equal(shrink.ok, true);
+  assert.equal(E.validateSchedule(shrink.blocks).ok, true);
+  assert.equal(shrink.pulled, 30);
+  assert.deepEqual(t(shrink.blocks, 'hike'), [690, 720]);
+  assert.deepEqual(t(shrink.blocks, 'lunch'), [720, 750]);
+  assert.deepEqual(t(shrink.blocks, 'locke-reading'), [750, 780]);
+  assert.deepEqual(t(shrink.blocks, 'ed-duolingo'), [750, 780]);
+  assert.deepEqual(t(shrink.blocks, 'ed-piano'), [840, 870]);
+  assert.deepEqual(t(shrink.blocks, 'locke-scripture'), [840, 870]);
+  assert.deepEqual(t(shrink.blocks, 'locke-hand'), [870, 915]);
+  assert.deepEqual(t(shrink.blocks, 'starwars'), [915, 1035]);
+  assert.deepEqual(shrink.affectedIds, ['lunch', 'locke-reading', 'ed-duolingo']);
+}
+
+// Flow: shrinking a lane event pulls only that lane up to the next barrier.
+{
+  const d = seed();
+  const r = E.applyFlowEdit(d.todayBlocks, 'locke-la', { duration: 30 }, { simNow: d.simNow });
+  assert.equal(r.ok, true);
+  assert.equal(E.validateSchedule(r.blocks).ok, true);
+  assert.equal(r.pulled, 15);
+  assert.deepEqual(t(r.blocks, 'locke-la'), [600, 630]);
+  assert.deepEqual(t(r.blocks, 'locke-typing'), [630, 660]);
+  assert.deepEqual(t(r.blocks, 'hike'), [690, 750]);
+  assert.deepEqual(t(r.blocks, 'locke-reading'), [780, 810]);
+  assert.deepEqual(t(r.blocks, 'ed-duolingo'), [780, 810]);
+  assert.deepEqual(t(r.blocks, 'ed-math'), [610, 655]);
+  assert.deepEqual(r.affectedIds, ['locke-typing']);
+}
+
+// Flow: active blocks can resize (not move) and cannot shrink into the past.
+{
+  const d = seed();
+  const shrink = E.applyFlowEdit(d.todayBlocks, 'ed-la', { duration: 45 }, { simNow: d.simNow });
+  assert.equal(shrink.ok, true);
+  assert.equal(E.validateSchedule(shrink.blocks).ok, true);
+  assert.equal(shrink.pulled, 5);
+  assert.deepEqual(t(shrink.blocks, 'ed-la'), [560, 605]);
+  assert.deepEqual(t(shrink.blocks, 'ed-math'), [605, 650]);
+  assert.deepEqual(t(shrink.blocks, 'ed-hand'), [650, 670]);
+
+  const tooShort = E.applyFlowEdit(d.todayBlocks, 'ed-la', { duration: 30 }, { simNow: d.simNow });
+  assert.equal(tooShort.ok, false);
+  assert.match(tooShort.error, /in-progress event can’t end in the past/);
+
+  const move = E.applyFlowEdit(d.todayBlocks, 'ed-la', { start: 570 }, { simNow: d.simNow });
+  assert.equal(move.ok, false);
+  assert.match(move.error, /in progress/);
+
+  const grow = E.applyFlowEdit(d.todayBlocks, 'ed-la', { duration: 60 }, { simNow: d.simNow });
+  assert.equal(grow.ok, true);
+  assert.deepEqual(t(grow.blocks, 'ed-la'), [560, 620]);
+  assert.deepEqual(t(grow.blocks, 'ed-math'), [620, 665]);
+  assert.deepEqual(t(grow.blocks, 'ed-hand'), [665, 685]);
+  assert.deepEqual(t(grow.blocks, 'hike'), [690, 750]);
+}
+
+// Flow: pinned, completed, min duration, past drops, and end-of-day overflow are refused.
+{
+  const d = seed();
+  const pinDrop = E.applyFlowEdit(d.todayBlocks, 'ed-duolingo', { start: 840 }, { simNow: d.simNow });
+  assert.equal(pinDrop.ok, false);
+  assert.equal(pinDrop.invalidReason, 'pinned');
+  assert.match(pinDrop.error, /fixed event is in the way/);
+
+  const pinMove = E.applyFlowEdit(d.todayBlocks, 'ed-piano', { start: 700 }, { simNow: d.simNow });
+  assert.equal(pinMove.ok, false);
+  assert.match(pinMove.error, /Fixed events can’t be dragged/);
+
+  const doneMove = E.applyFlowEdit(d.todayBlocks, 'locke-math', { start: 630 }, { simNow: d.simNow });
+  assert.equal(doneMove.ok, false);
+  assert.match(doneMove.error, /completed events are frozen/i);
+
+  const tiny = E.applyFlowEdit(d.todayBlocks, 'hike', { duration: 10 }, { simNow: d.simNow });
+  assert.equal(tiny.ok, false);
+  assert.match(tiny.error, /minimum duration is 15/i);
+
+  const past = E.applyFlowEdit(d.todayBlocks, 'ed-duolingo', { start: 540 }, { simNow: d.simNow });
+  assert.equal(past.ok, false);
+
+  const overflow = E.applyFlowEdit(d.todayBlocks, 'starwars', { start: 1080 }, { simNow: d.simNow });
+  assert.equal(overflow.ok, false);
+  assert.equal(overflow.invalidReason, 'overflow');
+
+  const everyoneIntoPin = E.applyFlowEdit(d.todayBlocks, 'hike', { start: 765 }, { simNow: d.simNow });
+  assert.equal(everyoneIntoPin.ok, false);
+  assert.match(everyoneIntoPin.error, /push an Everyone event onto a fixed event/);
+}
+
+// Flow: templates use the same rules without active/past locks and stay isolated from today.
+{
+  const d = seed();
+  const before = t(d.templates.wednesday, 'ed-duolingo');
+  const r = E.applyFlowEdit(d.templates.wednesday, 'ed-duolingo', { start: 615 }, { template: true });
+  assert.equal(r.ok, true);
+  assert.equal(E.validateSchedule(r.blocks).ok, true);
+  assert.deepEqual(t(r.blocks, 'ed-la'), [560, 610]);
+  assert.deepEqual(t(r.blocks, 'ed-duolingo'), [615, 645]);
+  assert.deepEqual(t(r.blocks, 'ed-math'), [645, 690]);
+  assert.deepEqual(t(r.blocks, 'ed-hand'), [780, 800]);
+  assert.deepEqual(t(r.blocks, 'hike'), [690, 750]);
+  assert.deepEqual(t(d.templates.wednesday, 'ed-duolingo'), before);
+  assert.deepEqual(t(d.todayBlocks, 'ed-duolingo'), [780, 810]);
+
+  const pin = E.applyFlowEdit(d.templates.wednesday, 'ed-piano', { start: 700 }, { template: true });
+  assert.equal(pin.ok, false);
+  assert.match(pin.error, /Fixed events/);
+}
+
 console.log('engine tests passed');

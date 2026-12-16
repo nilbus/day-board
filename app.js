@@ -15,6 +15,8 @@
   const LANE_GAP_TL = 12;
   const TL_START = E.DAY_START;
   const TL_END = E.DAY_END;
+  const PT_HOUR_H = 96;
+  const PT_PAD_TOP = 10;
   const DAY_LABEL_RANK = { today: 3, yesterday: 2, monday: 1 };
   const SKIP_ICON = {};
 
@@ -87,6 +89,15 @@
   function durShort(m) { m = Math.max(0, Math.round(m)); if (m < 60) return `${m}m`; const h = Math.floor(m / 60), mm = m % 60; return mm ? `${h}h ${mm}m` : `${h}h`; }
   function ceil5(m) { return Math.ceil(m / 5) * 5; }
   function weekdayLabel() { return E.WEEKDAY_LABELS[state.templateDay]; }
+  function ptlY(t) { return PT_PAD_TOP + ((t - TL_START) / 60) * PT_HOUR_H; }
+  function ptlPxPerMin() { return PT_HOUR_H / 60; }
+  function ptlTimeAtY(y) { return TL_START + ((y - PT_PAD_TOP) / PT_HOUR_H) * 60; }
+  function snap15(m) { return Math.round(m / 15) * 15; }
+  function clampNum(v, min, max) { return Math.max(min, Math.min(max, v)); }
+  function hour12(t) { let h = Math.floor(t / 60) % 24; if (h > 12) h -= 12; if (h === 0) h = 12; return h; }
+  function editorScopeBlocks(scope) {
+    return scope === 'today' ? state.todayBlocks : state.templates[state.templateDay];
+  }
   function avatar(person, size, extraClass = '') {
     const p = E.PEOPLE[person] || E.PEOPLE.family;
     const style = size ? ` style="--av:${size}px"` : '';
@@ -117,6 +128,9 @@
   const audioMap = new Map();
   let playingFeedback = null;
   let guideShownOnce = false;
+  let phoneDrag = null;
+  let suppressPhoneClickUntil = 0;
+  let deletedFeedback = [];
 
   function defaultView() {
     const w = window.innerWidth;
@@ -143,6 +157,9 @@
     ipadScrollTimer = null;
     ipadScrollLockUntil = 0;
     fbRuntime = null;
+    clearPhoneDragUi();
+    suppressPhoneClickUntil = 0;
+    deletedFeedback = [];
     audioMap.clear();
     stopFeedbackPlayback(false);
     bannerActions.clear();
@@ -1360,6 +1377,7 @@
       const c = document.getElementById('phoneContent'); if (c) c.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
+    clearPhoneDragUi();
     stopFeedbackPlayback(false);
     state.phoneTab = tab;
     phoneModal = null;
@@ -1451,16 +1469,12 @@
     const qs = state.quickShift;
     const wrap = document.getElementById('quickShiftPreview');
     if (!wrap) return;
-    if (!qs.delta) {
-      wrap.innerHTML = `<div class="shift-note">Pick an amount to preview a family-wide shift. Active blocks extend and everything after moves; pinned blocks stay put.</div>`;
-      return;
-    }
+    if (!qs.delta) { wrap.innerHTML = ''; return; }
     const res = E.applyQuickOffset(state.todayBlocks, qs.delta, { simNow: state.simNow });
     if (!res.ok) {
       wrap.innerHTML = `<div class="shift-error">${esc(res.error)}</div>`;
       return;
     }
-    const dir = qs.delta > 0 ? 'later' : 'earlier';
     const count = res.changes.length;
     wrap.innerHTML = `
       <div class="shift-preview">
@@ -1475,55 +1489,124 @@
       </div>`;
   }
 
+  /* ---------- Phone — drag-and-drop day timeline ---------- */
+
+  function ptActive(b, scope) {
+    return scope === 'today' && b.status !== 'done' && b.start <= state.simNow + 0.001 && state.simNow < b.start + b.duration - 0.001;
+  }
+
+  function phoneTimelineBlocks(scope) {
+    const raw = scope === 'today' ? state.todayBlocks : state.templates[state.templateDay];
+    return E.normalizeBlocks(raw, scope === 'today' ? Infinity : null);
+  }
+
+  function ptlCardHtml(b, scope) {
+    const top = ptlY(b.start) + 1;
+    const height = Math.max((b.duration / 60) * PT_HOUR_H - 2, 21);
+    const active = ptActive(b, scope);
+    const done = b.status === 'done';
+    const canDrag = !b.pinned && !done && !(scope === 'today' && active);
+    const canResize = !b.pinned && !done;
+    const laneClass = b.lane === 'shared' ? 'shared' : b.lane;
+    const short = b.duration <= 20;
+    const tiny = b.duration <= 15;
+    const icon = b.pinned
+      ? `<span class="ptl-pin" aria-hidden="true">${ic('pin', 9, 2.5)}</span>`
+      : done
+        ? `<span class="ptl-pin ptl-done-ic" aria-hidden="true">${ic('check', 10, 3)}</span>`
+        : '';
+    const classes = ['ptl-card', laneClass];
+    if (short) classes.push('short');
+    if (tiny) classes.push('tiny');
+    if (b.pinned) classes.push('is-pinned');
+    if (done) classes.push('is-done');
+    if (active) classes.push('is-active');
+    if (icon) classes.push('has-icon');
+    return `<div class="${classes.join(' ')}" style="top:${top.toFixed(1)}px;height:${height.toFixed(1)}px"
+      data-ptl-id="${b.id}" data-ptl-scope="${scope}" data-ptl-lane="${laneClass}"
+      data-ptl-drag="${canDrag ? '1' : '0'}" data-ptl-pinned="${b.pinned ? '1' : '0'}" data-ptl-done="${done ? '1' : '0'}"
+      role="button" tabindex="0" aria-label="${esc(b.title)}${b.pinned ? ', fixed' : ''}${done ? ', completed' : ''}${active ? ', in progress' : ''}">
+      <span class="ptl-title">${esc(b.title)}</span>
+      ${icon}
+      ${canResize ? `<span class="ptl-resize" data-ptl-resize="1" aria-hidden="true"><i></i></span>` : ''}
+    </div>`;
+  }
+
+  function ptlCardsHtml(blocks, scope) {
+    return blocks
+      .slice()
+      .sort((a, b) => a.start - b.start || (a.lane === 'shared' ? 1 : -1) || a.id.localeCompare(b.id))
+      .map((b) => ptlCardHtml(b, scope))
+      .join('');
+  }
+
+  function phoneTimelineHtml(scope) {
+    const height = Math.ceil(ptlY(TL_END) + PT_PAD_TOP);
+    const blocks = phoneTimelineBlocks(scope);
+    const lines = [];
+    for (let t = Math.ceil(TL_START / 15) * 15; t <= TL_END; t += 15) {
+      const y = ptlY(t).toFixed(1);
+      if (t % 60 === 0) {
+        lines.push(`<div class="ptl-hour-line" style="top:${y}px"></div>`);
+        lines.push(`<div class="ptl-hour-label" style="top:${y}px">${hour12(t)}</div>`);
+      } else if (t % 30 === 0) {
+        lines.push(`<div class="ptl-hour-line half" style="top:${y}px"></div>`);
+      } else {
+        lines.push(`<div class="ptl-quarter-tick" style="top:${y}px"></div>`);
+      }
+    }
+    let nowHtml = '';
+    if (scope === 'today' && state.simNow >= TL_START && state.simNow <= TL_END) {
+      nowHtml = `<div class="ptl-now" style="top:${ptlY(state.simNow).toFixed(1)}px"><span class="ptl-now-dot"></span></div>`;
+    }
+    return `
+      <div class="ptl-wrap" id="phoneTimeline" data-scope="${scope}">
+        <div class="ptl-canvas" id="phoneTlCanvas" style="height:${height}px">
+          <div class="ptl-lane-bg locke"></div>
+          <div class="ptl-lane-bg ed"></div>
+          ${lines.join('')}
+          ${nowHtml}
+          <div class="ptl-cards" id="phoneTlCards">${ptlCardsHtml(blocks, scope)}</div>
+        </div>
+      </div>`;
+  }
+
   function renderPhoneToday() {
-    const blocks = E.normalizeBlocks(state.todayBlocks, state.simNow);
-    const activeIds = E.activeBlockIds(blocks, state.simNow);
-    const overdueIds = E.overdueBlockIds(blocks, state.simNow);
-    const sorted = blocks.slice().sort((a, b) => a.start - b.start || (a.lane === 'shared' ? 1 : -1));
     const qs = state.quickShift;
     const chips = [-15, -10, -5, 5, 10, 15];
     const body = `
-      <header class="p-header">
+      <header class="p-header compact">
         <div class="p-title-wrap">
           <div class="p-kicker">${DEMO_DATE}</div>
           <h1 class="p-title">Today</h1>
-          <p class="p-sub">You’re viewing the Wednesday plan. Edits here stay on today unless you tick “also update template.”</p>
         </div>
-        ${avatar('parent', 36)}
+        ${avatar('parent', 34)}
       </header>
 
-      <div class="p-card mode-card">
-        <div class="mode-row">
-          <span class="mode-icon">${ic(state.ipadMode === 'homeschool' ? 'sun' : 'list', 19)}</span>
-          <div class="mode-copy">
-            <strong>Fridge iPad is showing ${ipadModeLabel()}</strong>
-            <span>Only a parent phone can switch modes. No switch on the iPad.</span>
-          </div>
-        </div>
-        <div class="seg" role="group" aria-label="Switch iPad mode">
-          <button type="button" class="${state.ipadMode === 'homeschool' ? 'active' : ''}" data-phone-action="set-mode" data-mode="homeschool">${ic('sun', 14)} Homeschool</button>
-          <button type="button" class="${state.ipadMode === 'chores' ? 'active' : ''}" data-phone-action="set-mode" data-mode="chores">${ic('list', 14)} Chores</button>
+      <div class="p-card phone-mode-strip">
+        <span class="mode-icon small">${ic(state.ipadMode === 'homeschool' ? 'sun' : 'list', 17)}</span>
+        <strong class="pms-title">Fridge iPad</strong>
+        <div class="seg compact pms-seg" role="group" aria-label="Switch iPad mode">
+          <button type="button" class="${state.ipadMode === 'homeschool' ? 'active' : ''}" data-phone-action="set-mode" data-mode="homeschool">Homeschool</button>
+          <button type="button" class="${state.ipadMode === 'chores' ? 'active' : ''}" data-phone-action="set-mode" data-mode="chores">Chores</button>
         </div>
       </div>
 
-      <div class="p-card" id="quickShiftCard">
-        <div class="p-card-title">${ic('clock', 14)} Quick shift the day <span class="spacer"></span><span class="muted" style="font-weight:600;text-transform:none;letter-spacing:0;font-size:11px">family-wide</span></div>
+      <div class="p-card quick-shift-compact" id="quickShiftCard">
+        <div class="p-card-title">${ic('clock', 13)} Quick shift <span class="spacer"></span><span class="quick-sub">family-wide</span></div>
         <div class="shift-chips">
           ${chips.map((d) => `<button type="button" class="shift-chip ${d < 0 ? 'ahead' : ''} ${qs.delta === d ? 'active' : ''}" data-phone-action="shift-chip" data-delta="${d}" aria-pressed="${qs.delta === d}">${d > 0 ? '+' : '−'}${Math.abs(d)}</button>`).join('')}
         </div>
         <div id="quickShiftPreview"></div>
       </div>
 
-      <div class="p-section-head">
-        <h3>Today’s schedule</h3>
-        <button type="button" class="link-btn" data-phone-action="add-block">${ic('plus', 13, 2.5)} Add block</button>
+      <div class="p-section-head ptl-section-head">
+        <h3>Today’s plan</h3>
+        <button type="button" class="link-btn" data-phone-action="add-block">${ic('plus', 13, 2.5)} Add</button>
       </div>
-      <div class="agenda">
-        ${sorted.map((b) => agendaRow(b, { blocks, activeIds, overdueIds })).join('')}
-      </div>
-      <p class="shift-note" style="margin: 10px 4px 0;">Tap any block to retime it with a live preview. Completed blocks are frozen until you reopen them.</p>
+      ${phoneTimelineHtml('today')}
+      <p class="ptl-hint">Hold &amp; drag to move in 15-min steps · drag the bottom edge to resize · tap to edit.</p>
     `;
-    // After innerHTML is injected, fill preview (function queries the DOM).
     setTimeout(renderQuickShiftPreview, 0);
     return body;
   }
@@ -1563,29 +1646,23 @@
   /* ---------- Phone — Template ---------- */
 
   function renderPhoneTemplate() {
-    const blocks = E.normalizeBlocks(state.templates[state.templateDay], null).slice().sort((a, b) => a.start - b.start || (a.lane === 'shared' ? 1 : -1));
     return `
-      <header class="p-header">
+      <header class="p-header compact">
         <div class="p-title-wrap">
           <div class="p-kicker">Reusable weekday plan</div>
           <h1 class="p-title">Template</h1>
-          <p class="p-sub">Future ${weekdayLabel()}s follow this. Editing here never changes today’s schedule.</p>
         </div>
       </header>
       <div class="seg compact" role="group" aria-label="Weekday template">
         ${E.WEEKDAYS.map((d) => `<button type="button" class="${state.templateDay === d ? 'active' : ''}" data-phone-action="set-template-day" data-day="${d}">${E.WEEKDAY_LABELS[d].slice(0, 3)}</button>`).join('')}
       </div>
-      <div class="p-card" style="margin-top:12px; padding:11px 12px;">
-        <p class="shift-note" style="margin:0;">${ic('layers', 13)} <strong>${weekdayLabel()} template</strong> · ${blocks.length} blocks. Times, pins, shared events, and lanes work exactly like today. To change today and future ${weekdayLabel()}s together, edit today and tick “Also update ${weekdayLabel()} template.”</p>
-      </div>
-      <div class="p-section-head">
+      <p class="ptl-template-note">Future ${weekdayLabel()}s follow this. Editing here never changes today’s plan.</p>
+      <div class="p-section-head ptl-section-head">
         <h3>${weekdayLabel()}’s plan</h3>
-        <button type="button" class="link-btn" data-phone-action="add-template-block">${ic('plus', 13, 2.5)} Add block</button>
+        <button type="button" class="link-btn" data-phone-action="add-template-block">${ic('plus', 13, 2.5)} Add</button>
       </div>
-      <div class="agenda">
-        ${blocks.map((b) => agendaRow(b, { blocks, template: true, action: 'edit-template-block' })).join('')}
-      </div>
-      <p class="shift-note" style="margin: 10px 4px 0;">Today is generated from the Wednesday template. Template changes don’t retroactively touch today.</p>`;
+      ${phoneTimelineHtml('template')}
+      <p class="ptl-hint">Hold &amp; drag to move in 15-min steps · drag the bottom edge to resize · tap to edit. Only the ${weekdayLabel()} template changes.</p>`;
   }
 
   /* ---------- Phone — Chores ---------- */
@@ -1727,6 +1804,12 @@
     const items = sortedActivity();
     const rows = items.slice(0, 14).map((a) => {
       const canUndo = a.undoId && !a.undone && timingUndo.some((t) => t.id === a.undoId && !t.undone && t.undoable);
+      const canUndoFeedback = a.feedbackUndoId && !a.undone && deletedFeedback.some((r) => r.id === a.feedbackUndoId);
+      const undoBtn = canUndo
+        ? `<button type="button" class="activity-undo" data-phone-action="activity-undo" data-undo-id="${a.undoId}">Undo</button>`
+        : canUndoFeedback
+          ? `<button type="button" class="activity-undo" data-phone-action="undo-delete-feedback" data-feedback-id="${a.feedbackUndoId}">Undo</button>`
+          : '';
       return `
         <div class="activity-item ${a.undone ? 'is-undone' : ''}">
           ${avatar(actorAvatarId(a.actor), 26)}
@@ -1734,7 +1817,7 @@
             <div class="activity-text"><strong>${esc(a.actor)}</strong> ${esc(a.text)}</div>
             <div class="activity-when">${esc(activityWhen(a))}${a.undone ? ' · undone' : ''}</div>
           </div>
-          ${canUndo ? `<button type="button" class="activity-undo" data-phone-action="activity-undo" data-undo-id="${a.undoId}">Undo</button>` : ''}
+          ${undoBtn}
         </div>`;
     }).join('');
     return `
@@ -1852,10 +1935,6 @@
   }
 
   /* ---------- Phone overlays ---------- */
-
-  function editorScopeBlocks(scope) {
-    return scope === 'today' ? state.todayBlocks : state.templates[state.templateDay];
-  }
 
   function findFreeSlot(blocks, lane, duration, from, template) {
     const startFloor = template ? 9 * 60 : Math.max(ceil5(state.simNow), 9 * 60);
@@ -1986,14 +2065,15 @@
               ${laneOptions.map(([val, label]) => `<button type="button" class="${draft.lane === val ? 'active' : ''}" data-overlay-action="editor-lane" data-lane="${val}">${label}</button>`).join('')}
             </div>
           </div>` : ''}
+          ${isAdd ? `
           <div class="field">
             <span class="field-label">Starts</span>
             <div class="stepper-row">
-              <button type="button" class="step-btn" data-overlay-action="editor-step" data-field="start" data-delta="-5" ${activeLocked || draft.start - 5 < minStart ? 'disabled' : ''} aria-label="5 minutes earlier">−</button>
+              <button type="button" class="step-btn" data-overlay-action="editor-step" data-field="start" data-delta="-5" ${draft.start - 5 < minStart ? 'disabled' : ''} aria-label="5 minutes earlier">−</button>
               <div class="stepper-value">${fmtTime(draft.start)}</div>
-              <button type="button" class="step-btn" data-overlay-action="editor-step" data-field="start" data-delta="5" ${activeLocked || draft.start + 5 > maxStart ? 'disabled' : ''} aria-label="5 minutes later">+</button>
+              <button type="button" class="step-btn" data-overlay-action="editor-step" data-field="start" data-delta="5" ${draft.start + 5 > maxStart ? 'disabled' : ''} aria-label="5 minutes later">+</button>
             </div>
-            ${activeLocked ? `<div class="stepper-note stepper-note">In progress — start is locked. Adjust duration to extend or shorten it; when it finishes, the actual end time is recorded.</div>` : `<div class="stepper-note">Ends ${fmtTime(draft.start + draft.duration)}</div>`}
+            <div class="stepper-note">Ends ${fmtTime(draft.start + draft.duration)}</div>
           </div>
           <div class="field">
             <span class="field-label">Duration</span>
@@ -2002,7 +2082,15 @@
               <div class="stepper-value">${fmtDur(draft.duration)}</div>
               <button type="button" class="step-btn" data-overlay-action="editor-step" data-field="duration" data-delta="5" ${draft.duration >= 240 ? 'disabled' : ''} aria-label="5 minutes longer">+</button>
             </div>
-          </div>
+          </div>` : `
+          <div class="preview-box" style="margin-top:11px;">
+            <div class="shift-preview-title" style="margin-bottom:3px;">${ic('hand', 13)} Timing is on the timeline</div>
+            <div class="preview-empty">${raw && raw.pinned
+              ? 'This event is fixed. Turn off Fixed time below to make it movable on the timeline.'
+              : (raw && ptActive(raw, scope)
+                ? 'In progress — drag the bottom edge of this event on the timeline to change how long it runs.'
+                : 'Hold this event and drag it on the timeline to move it. Drag its bottom edge to resize in 15-min steps.')}</div>
+          </div>`}
           <div class="field">
             <label class="toggle-row">
               <input type="checkbox" data-editor-check="pinned" ${draft.pinned ? 'checked' : ''}>
@@ -2275,6 +2363,18 @@
   /* ---------- Phone screen delegation ---------- */
 
   function handlePhoneContentClick(e) {
+    if (Date.now() < suppressPhoneClickUntil) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    const tlCard = e.target.closest('.ptl-card');
+    if (tlCard) {
+      if (e.target.closest('[data-ptl-resize]')) return;
+      e.stopPropagation();
+      openBlockEditor(tlCard.dataset.ptlScope, tlCard.dataset.ptlId);
+      return;
+    }
     const tabBtn = e.target.closest('[data-phone-tab]');
     if (tabBtn) { setPhoneTab(tabBtn.dataset.phoneTab); return; }
 
@@ -2345,10 +2445,20 @@
       if (idx === -1) return;
       stopFeedbackPlayback(false);
       const f = state.feedback.splice(idx, 1)[0];
-      if (f.audioKey) { const u = audioMap.get(f.audioKey); if (u) { try { URL.revokeObjectURL(u); } catch (_) {} audioMap.delete(f.audioKey); } }
-      logActivity({ actor: 'Parent', kind: 'feedback', text: `Deleted ${personName(f.speaker)}’s feedback` });
+      // Keep the note and its audio URL so deletion can be undone from the toast
+      // or from the Activity log.
+      const act = logActivity({ actor: 'Parent', kind: 'feedback', text: `Deleted ${personName(f.speaker)}’s feedback` });
+      act.feedbackUndoId = f.id;
+      deletedFeedback.push({ id: f.id, item: f, index: idx, activityId: act.id });
       refreshPhone({ keepScroll: true });
-      showPhoneToast('Feedback deleted');
+      showPhoneToast('Feedback deleted', {
+        actionLabel: 'Undo', duration: 7500,
+        onAction: () => undoDeleteFeedback(f.id, { from: 'toast' })
+      });
+      return;
+    }
+    if (action === 'undo-delete-feedback') {
+      undoDeleteFeedback(el.dataset.feedbackId, { from: 'activity' });
       return;
     }
     if (action === 'add-chore') {
@@ -2430,6 +2540,20 @@
       ta.remove();
       return ok;
     } catch (_) { return false; }
+  }
+
+  function undoDeleteFeedback(feedbackId, opts = {}) {
+    const recIdx = deletedFeedback.findIndex((r) => r.id === feedbackId);
+    if (recIdx === -1) return;
+    const rec = deletedFeedback.splice(recIdx, 1)[0];
+    const item = rec.item;
+    const at = Math.max(0, Math.min(state.feedback.length, rec.index));
+    state.feedback.splice(at, 0, item);
+    const act = state.activity.find((a) => a.id === rec.activityId);
+    if (act) act.undone = true;
+    logActivity({ actor: 'Parent', kind: 'feedback', text: `Restored ${personName(item.speaker)}’s feedback` });
+    refreshPhone({ keepScroll: true });
+    showPhoneToast(`${personName(item.speaker)}’s feedback restored`);
   }
 
   function handlePhoneOverlayClick(e) {
@@ -2633,11 +2757,336 @@
     if (card && e.target === card) { e.preventDefault(); completeSharedBlock(card.dataset.id); }
   }
 
+  /* ---------- Phone timeline drag / resize gestures ---------- */
+
+  function ptlScopeOpts(scope) {
+    return scope === 'today' ? { simNow: state.simNow } : { template: true };
+  }
+
+  function ptlNormalizedBase(scope) {
+    const raw = scope === 'today' ? state.todayBlocks : state.templates[state.templateDay];
+    return E.normalizeBlocks(raw, scope === 'today' ? Infinity : null);
+  }
+
+  function clearPhoneDragUi() {
+    if (phoneDrag) {
+      if (phoneDrag.timer) clearTimeout(phoneDrag.timer);
+      if (phoneDrag.scrollTimer) clearInterval(phoneDrag.scrollTimer);
+    }
+    phoneDrag = null;
+    document.body.classList.remove('ptl-dragging');
+    const canvas = document.getElementById('phoneTlCanvas');
+    if (canvas) canvas.classList.remove('is-dragging');
+  }
+
+  function onPhoneContentPointerDown(e) {
+    if (phoneDrag || phoneModal) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const handle = e.target.closest('[data-ptl-resize]');
+    if (handle) { beginPhoneResize(e, handle); return; }
+    const card = e.target.closest('.ptl-card');
+    if (!card || !card.closest('#phoneTimeline')) return;
+    if (card.dataset.ptlDrag !== '1') return;
+    beginPhonePress(e, card);
+  }
+
+  function beginPhonePress(e, card) {
+    const scope = card.dataset.ptlScope, id = card.dataset.ptlId;
+    const base = ptlNormalizedBase(scope);
+    const block = base.find((b) => b.id === id);
+    const canvas = document.getElementById('phoneTlCanvas');
+    const content = document.getElementById('phoneContent');
+    if (!block || !canvas || !content) return;
+    const canvasRect = canvas.getBoundingClientRect();
+    const pointerCanvasY = e.clientY - canvasRect.top;
+    const origTop = ptlY(block.start) + 1;
+    const d = {
+      mode: 'drag', scope, id, pointerId: e.pointerId, pointerType: e.pointerType || 'mouse',
+      startX: e.clientX, startY: e.clientY, lastY: e.clientY,
+      pointerStartCanvasY: pointerCanvasY, grabOffset: pointerCanvasY - origTop,
+      startScroll: content.scrollTop, baseBlocks: base, block,
+      origStart: block.start, origDuration: block.duration,
+      targetStart: block.start, targetDuration: block.duration,
+      key: null, preview: null, valid: true, error: '',
+      active: false, dragMoved: false, scrolling: false, timer: null, scrollTimer: null, ghostEl: null, cardEl: card
+    };
+    phoneDrag = d;
+    const delay = (d.pointerType === 'touch' || d.pointerType === 'pen') ? 350 : 240;
+    d.timer = setTimeout(() => {
+      if (phoneDrag === d) { d.timer = null; activatePhoneDrag(); }
+    }, delay);
+  }
+
+  function beginPhoneResize(e, handle) {
+    e.preventDefault();
+    e.stopPropagation();
+    const card = handle.closest('.ptl-card');
+    if (!card) return;
+    const scope = card.dataset.ptlScope, id = card.dataset.ptlId;
+    const base = ptlNormalizedBase(scope);
+    const block = base.find((b) => b.id === id);
+    const canvas = document.getElementById('phoneTlCanvas');
+    const content = document.getElementById('phoneContent');
+    if (!block || !canvas || !content) return;
+    const canvasRect = canvas.getBoundingClientRect();
+    phoneDrag = {
+      mode: 'resize', scope, id, pointerId: e.pointerId, pointerType: e.pointerType || 'mouse',
+      startX: e.clientX, startY: e.clientY, lastY: e.clientY,
+      pointerStartCanvasY: e.clientY - canvasRect.top, grabOffset: 0,
+      startScroll: content.scrollTop, baseBlocks: base, block,
+      origStart: block.start, origDuration: block.duration,
+      targetStart: block.start, targetDuration: block.duration,
+      key: null, preview: null, valid: true, error: '',
+      active: false, dragMoved: false, scrolling: false, timer: null, scrollTimer: null, ghostEl: null, cardEl: card,
+      resizeMoved: false
+    };
+    activatePhoneDrag();
+  }
+
+  function activatePhoneDrag() {
+    const d = phoneDrag;
+    if (!d || d.active) return;
+    if (d.timer) { clearTimeout(d.timer); d.timer = null; }
+    const canvas = document.getElementById('phoneTlCanvas');
+    const content = document.getElementById('phoneContent');
+    if (!canvas || !content) return;
+    d.active = true;
+    try { content.setPointerCapture(d.pointerId); } catch (_) { /* ignore */ }
+    canvas.classList.add('is-dragging');
+    document.body.classList.add('ptl-dragging');
+    suppressPhoneClickUntil = Date.now() + 500;
+    const laneClass = d.block.lane === 'shared' ? 'shared' : d.block.lane;
+    const wrap = document.createElement('div');
+    wrap.id = 'ptlGhostWrap';
+    wrap.className = `ptl-ghost-wrap ${laneClass}`;
+    wrap.innerHTML = `<div class="ptl-drag-bubble" id="ptlBubble"></div><div class="ptl-ghost ${laneClass}"><span class="ptl-ghost-title">${esc(d.block.title)}</span></div>`;
+    canvas.appendChild(wrap);
+    d.ghostEl = wrap;
+    d.lastY = d.startY;
+    if (d.mode === 'drag') {
+      updatePhoneDragFromPointer(d.lastY, true, false);
+    } else {
+      d.preview = { ok: true, blocks: d.baseBlocks };
+      d.valid = true;
+      d.key = `d:${d.targetDuration}`;
+      applyPhoneDragCandidate(true);
+    }
+    d.scrollTimer = setInterval(phoneDragAutoScroll, 16);
+  }
+
+  function updatePhoneDragFromPointer(clientY, force = false, markMoved = true) {
+    const d = phoneDrag;
+    if (!d || !d.active) return;
+    d.lastY = clientY;
+    if (markMoved) d.dragMoved = true;
+    const canvas = document.getElementById('phoneTlCanvas');
+    if (!canvas) return;
+    const canvasRect = canvas.getBoundingClientRect();
+    const pointerCanvasY = clientY - canvasRect.top;
+
+    if (d.mode === 'drag') {
+      const desiredCardTop = pointerCanvasY - d.grabOffset;
+      const rawStart = ptlTimeAtY(desiredCardTop - 1);
+      const minStart = Math.ceil(TL_START / 15) * 15;
+      const maxStart = Math.floor((E.DAY_END - d.origDuration) / 15) * 15;
+      const target = clampNum(snap15(rawStart), minStart, Math.max(minStart, maxStart));
+      const key = `d:${target}`;
+      if (!force && key === d.key) return;
+      d.targetStart = target;
+      d.key = key;
+      const res = E.applyFlowEdit(d.baseBlocks, d.id, { start: target }, ptlScopeOpts(d.scope));
+      d.preview = res;
+      d.valid = !!res.ok;
+      d.error = res.error || '';
+      applyPhoneDragCandidate(false);
+      return;
+    }
+
+    // resize
+    const deltaPx = pointerCanvasY - d.pointerStartCanvasY;
+    if (!force && !d.resizeMoved && Math.abs(deltaPx) < 2) return;
+    const rawDur = d.origDuration + deltaPx / ptlPxPerMin();
+    const maxDur = Math.floor((E.DAY_END - d.origStart) / 15) * 15;
+    let minDur = 15;
+    if (d.scope === 'today' && ptActive(d.block, d.scope)) {
+      minDur = Math.max(15, Math.ceil((state.simNow - d.origStart + 1) / 15) * 15);
+    }
+    const targetDur = clampNum(snap15(rawDur), Math.min(minDur, maxDur), maxDur);
+    const key = `d:${targetDur}`;
+    if (!force && key === d.key) return;
+    d.resizeMoved = true;
+    d.targetDuration = targetDur;
+    d.key = key;
+    const res = E.applyFlowEdit(d.baseBlocks, d.id, { duration: targetDur }, ptlScopeOpts(d.scope));
+    d.preview = res;
+    d.valid = !!res.ok;
+    d.error = res.error || '';
+    applyPhoneDragCandidate(false);
+  }
+
+  function applyPhoneDragCandidate() {
+    const d = phoneDrag;
+    if (!d || !d.ghostEl) return;
+    const wrap = d.ghostEl;
+    const bubble = wrap.querySelector('.ptl-drag-bubble');
+    const ghostCard = wrap.querySelector('.ptl-ghost');
+    const cardsLayer = document.getElementById('phoneTlCards');
+    const start = d.mode === 'drag' ? d.targetStart : d.origStart;
+    const dur = d.mode === 'drag' ? d.origDuration : d.targetDuration;
+    const top = ptlY(start) + 1;
+    const height = Math.max((dur / 60) * PT_HOUR_H - 2, 21);
+    wrap.style.top = `${top.toFixed(1)}px`;
+    wrap.style.height = `${height.toFixed(1)}px`;
+    wrap.classList.toggle('is-invalid', !d.valid);
+    wrap.classList.toggle('bubble-below', top < 38);
+    ghostCard.classList.toggle('short', dur <= 20);
+    ghostCard.classList.toggle('tiny', dur <= 15);
+    const label = d.mode === 'drag' ? fmtTime(start, { minutes: true }) : fmtDur(dur);
+    bubble.innerHTML = `<span>${esc(label)}</span>${!d.valid ? `<em>${d.mode === 'drag' ? 'can’t drop' : 'can’t resize'}</em>` : ''}`;
+    if (cardsLayer) {
+      const src = (d.preview && d.preview.ok && d.preview.blocks) ? d.preview.blocks : d.baseBlocks;
+      cardsLayer.innerHTML = ptlCardsHtml(src.filter((b) => b.id !== d.id), d.scope);
+    }
+  }
+
+  function phoneDragAutoScroll() {
+    const d = phoneDrag;
+    if (!d || !d.active || !d.dragMoved) return;
+    const content = document.getElementById('phoneContent');
+    if (!content) return;
+    const rect = content.getBoundingClientRect();
+    const zone = 54;
+    const y = d.lastY;
+    let delta = 0;
+    if (y < rect.top + zone) delta = -clampNum((rect.top + zone - y) / 3 + 2, 2, 14);
+    else if (y > rect.bottom - zone) delta = clampNum((y - (rect.bottom - zone)) / 3 + 2, 2, 14);
+    if (!delta) return;
+    const max = Math.max(0, content.scrollHeight - content.clientHeight);
+    const prev = content.scrollTop;
+    content.scrollTop = clampNum(prev + delta, 0, max);
+    if (content.scrollTop !== prev) updatePhoneDragFromPointer(y);
+  }
+
+  function onPhonePointerMove(e) {
+    const d = phoneDrag;
+    if (!d || e.pointerId !== d.pointerId) return;
+    d.lastY = e.clientY;
+    if (d.active) {
+      if (e.cancelable) e.preventDefault();
+      updatePhoneDragFromPointer(e.clientY);
+      return;
+    }
+    const dx = e.clientX - d.startX, dy = e.clientY - d.startY;
+    const dist = Math.hypot(dx, dy);
+    if (d.pointerType === 'mouse') {
+      if (dist > 4) {
+        if (d.timer) { clearTimeout(d.timer); d.timer = null; }
+        activatePhoneDrag();
+        if (phoneDrag) updatePhoneDragFromPointer(e.clientY);
+      }
+      return;
+    }
+    // Touch / pen: moving before the long-press timer means the user is scrolling.
+    if (dist > 8) {
+      if (d.timer) { clearTimeout(d.timer); d.timer = null; }
+      d.scrolling = true;
+      suppressPhoneClickUntil = Date.now() + 220;
+      const content = document.getElementById('phoneContent');
+      if (content) {
+        const max = Math.max(0, content.scrollHeight - content.clientHeight);
+        content.scrollTop = clampNum(d.startScroll - (e.clientY - d.startY), 0, max);
+      }
+    }
+  }
+
+  function onPhonePointerUp(e) {
+    const d = phoneDrag;
+    if (!d || e.pointerId !== d.pointerId) return;
+    if (!d.active) {
+      if (d.timer) clearTimeout(d.timer);
+      const scrolling = d.scrolling;
+      phoneDrag = null;
+      if (scrolling) suppressPhoneClickUntil = Date.now() + 180;
+      return;
+    }
+    finishPhoneDrag(false);
+  }
+
+  function onPhonePointerCancel(e) {
+    const d = phoneDrag;
+    if (!d || e.pointerId !== d.pointerId) return;
+    if (!d.active) {
+      if (d.timer) clearTimeout(d.timer);
+      phoneDrag = null;
+      return;
+    }
+    finishPhoneDrag(true);
+  }
+
+  function finishPhoneDrag(cancelled) {
+    const d = phoneDrag;
+    if (!d) return;
+    if (d.timer) { clearTimeout(d.timer); d.timer = null; }
+    if (d.scrollTimer) { clearInterval(d.scrollTimer); d.scrollTimer = null; }
+    document.body.classList.remove('ptl-dragging');
+    const canvas = document.getElementById('phoneTlCanvas');
+    if (canvas) canvas.classList.remove('is-dragging');
+    if (!d.active) { phoneDrag = null; return; }
+    phoneDrag = null;
+    suppressPhoneClickUntil = Date.now() + 220;
+    if (cancelled || !d.valid || !d.preview || !d.preview.ok) {
+      if (!cancelled && d.error) showPhoneToast(d.error);
+      refreshPhone({ keepScroll: true });
+      return;
+    }
+    const changed = d.mode === 'drag' ? d.targetStart !== d.origStart : d.targetDuration !== d.origDuration;
+    if (!changed) { refreshPhone({ keepScroll: true }); return; }
+    applyPhoneFlowResult(d);
+  }
+
+  function applyPhoneFlowResult(d) {
+    const scope = d.scope;
+    const tplName = E.WEEKDAY_LABELS[state.templateDay];
+    const title = d.block.title;
+    const baseLabel = d.mode === 'drag'
+      ? `Moved “${title}” to ${fmtTime(d.targetStart)}`
+      : `Resized “${title}” to ${fmtDur(d.targetDuration)}`;
+    if (scope === 'today') {
+      const before = clone(state.todayBlocks);
+      state.todayBlocks = d.preview.blocks;
+      const undoId = pushTimingEntry({
+        source: 'phone', kind: d.mode === 'drag' ? 'drag' : 'resize', label: baseLabel,
+        detail: d.mode === 'drag'
+          ? `Duration ${fmtDur(d.origDuration)} · 15-min grid`
+          : `Start ${fmtTime(d.origStart)} · duration in 15-min steps`,
+        snapshot: before
+      });
+      logActivity({ actor: 'Parent', kind: 'shift', text: baseLabel, undoId });
+      state.quickShift = { delta: 0, alsoTemplate: false };
+      refreshPhone({ keepScroll: true });
+      renderIpad({ followNow: false });
+      showPhoneToast(baseLabel, { actionLabel: 'Undo', onAction: () => undoTiming(undoId, { device: 'phone' }) });
+    } else {
+      state.templates[state.templateDay] = d.preview.blocks;
+      logActivity({ actor: 'Parent', kind: 'shift', text: `${baseLabel} in ${tplName} template` });
+      refreshPhone({ keepScroll: true });
+      showPhoneToast(`${tplName} template updated · today unchanged`);
+    }
+  }
+
+  function onPhoneContentKeydown(e) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const card = e.target.closest('.ptl-card');
+    if (!card) return;
+    e.preventDefault();
+    openBlockEditor(card.dataset.ptlScope, card.dataset.ptlId);
+  }
+
   /* ---------- Clock controls ---------- */
 
   function advanceTime(delta) {
     const oldNow = state.simNow;
-    const newNow = Math.max(9 * 60, Math.min(17 * 60 + 30, oldNow + delta));
+    const newNow = Math.max(9 * 60, Math.min(19 * 60, oldNow + delta));
     if (newNow === oldNow) return;
     state.simNow = newNow;
     let crossedStart = false;
@@ -2752,10 +3201,16 @@
 
     // Phone
     const phoneScreen = document.getElementById('phoneScreen');
+    const phoneContent = document.getElementById('phoneContent');
     phoneScreen.addEventListener('click', (e) => {
       if (e.target.closest('#phoneOverlay')) return;
       handlePhoneContentClick(e);
     });
+    phoneContent.addEventListener('pointerdown', onPhoneContentPointerDown);
+    phoneContent.addEventListener('keydown', onPhoneContentKeydown);
+    window.addEventListener('pointermove', onPhonePointerMove, { passive: false });
+    window.addEventListener('pointerup', onPhonePointerUp);
+    window.addEventListener('pointercancel', onPhonePointerCancel);
     document.getElementById('phoneOverlay').addEventListener('click', handlePhoneOverlayClick);
 
     // Inputs (title edits update draft without re-rendering)

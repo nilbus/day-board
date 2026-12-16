@@ -6,7 +6,7 @@
   'use strict';
 
   const DAY_START = 8 * 60 + 45; // 8:45 AM
-  const DAY_END = 18 * 60; // 6:00 PM (Star Wars ends at 5:15)
+  const DAY_END = 19 * 60; // 7:00 PM — room for shifted Star Wars and flow cascades
   const LANES = ['locke', 'ed'];
   const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'];
   const WEEKDAY_LABELS = {
@@ -835,6 +835,205 @@
   }
 
   /* ------------------------------------------------------------------ */
+  /* Phone direct-manipulation flow: drag, resize, flow around barriers  */
+  /* ------------------------------------------------------------------ */
+
+  function overlapsInterval(aStart, aEnd, bStart, bEnd) {
+    return aStart < bEnd - 0.001 && bStart < aEnd - 0.001;
+  }
+
+  function isActiveAt(b, simNow) {
+    return b.status !== 'done' && simNow != null && b.start <= simNow + 0.001 && simNow < b.start + b.duration - 0.001;
+  }
+
+  /**
+   * Move or resize one event using the parent-phone drag rules:
+   *  - pinned, active, and completed events are immovable barriers
+   *  - the dragged/resized event may directly push flexible Everyone events (and the
+   *    Everyone chain they run into)
+   *  - indirectly pushed lane events flow after Everyone events and other barriers
+   *    without moving them
+   *  - a drag/resize cannot overlap a pinned/active/completed barrier (caller shows no-drop)
+   *  - shrinking pulls following events up to the next barrier (lane events for a lane
+   *    event; both lanes + Everyone segment for an Everyone event)
+   *
+   * input: { start } for a drag, { duration } for a resize (both optional)
+   * opts:  { simNow } for today, { template: true } for templates
+   */
+  function applyFlowEdit(blocks, id, input = {}, opts = {}) {
+    const template = !!opts.template;
+    const simNow = opts.simNow;
+    const ctx = { template, simNow };
+    const base = normalizeBlocks(blocks, template ? null : Infinity);
+    const d0 = base.find((b) => b.id === id);
+    if (!d0) return { ok: false, error: 'Event not found' };
+    if (d0.pinned) return { ok: false, error: 'Fixed events can’t be dragged or resized. Unpin it first.' };
+    if (d0.status === 'done') return { ok: false, error: 'Completed events are frozen.' };
+    const oldStart = d0.start, oldEnd = d0.start + d0.duration;
+    const activeD = !template && isActiveAt(d0, simNow);
+    if (activeD) {
+      const wantsMove = input.start != null && Math.round(input.start) !== oldStart;
+      if (wantsMove) return { ok: false, error: 'This event is already in progress — you can resize it, not move it.' };
+      if (input.duration == null) return { ok: false, error: 'This event is already in progress.' };
+    }
+
+    const newStart = input.start != null ? Math.round(input.start) : oldStart;
+    const newDur = input.duration != null ? Math.round(input.duration) : d0.duration;
+    if (newDur < 15) return { ok: false, error: 'Minimum duration is 15 minutes.' };
+    if (newStart < 0) return { ok: false, error: 'That would start before the day begins.' };
+    if (!template && simNow != null && newStart < simNow - 0.001 && !(activeD && newStart === oldStart)) {
+      return { ok: false, error: 'Can’t move an event into the past.' };
+    }
+    const newEnd = newStart + newDur;
+    if (activeD && newEnd < simNow - 0.001) {
+      return { ok: false, error: 'An in-progress event can’t end in the past.' };
+    }
+    if (newEnd > DAY_END + 0.001) return { ok: false, invalidReason: 'overflow', error: 'That would run past the end of the schedule.' };
+
+    const work = clone(base);
+    const D = work.find((b) => b.id === id);
+    D.start = newStart;
+    D.duration = newDur;
+
+    const fixedBarrier = (b) => b.pinned || b.status === 'done' || (!template && isActiveAt(b, simNow));
+    const laneScope = (other, lane) => lane === 'shared' ? true : (other.lane === 'shared' || other.lane === lane);
+
+    // ---- Shrinking: pull following events up to the next barrier ----
+    const isShrink = input.duration != null && newEnd < oldEnd - 0.001 && newStart === oldStart;
+    if (isShrink) {
+      const delta = oldEnd - newEnd;
+      let barrierStart = Infinity;
+      for (const R of work) {
+        if (R.id === id) continue;
+        const isBarrier = fixedBarrier(R) || (D.lane !== 'shared' && R.lane === 'shared');
+        if (!isBarrier) continue;
+        if (!laneScope(R, D.lane)) continue;
+        if (R.start >= oldEnd - 0.001) barrierStart = Math.min(barrierStart, R.start);
+      }
+      const affected = work.filter((b) => {
+        if (b.id === id || fixedBarrier(b)) return false;
+        if (!laneScope(b, D.lane)) return false;
+        return b.start >= oldEnd - 0.001 && b.start < barrierStart - 0.001;
+      });
+      for (const b of affected) b.start = Math.max(0, b.start - delta);
+      const v = validateSchedule(work);
+      if (!v.ok) return { ok: false, error: v.error };
+      return { ok: true, blocks: work, changes: diffBlocks(base, work), draggedId: id, pulled: delta, affectedIds: affected.map((b) => b.id) };
+    }
+
+    // ---- Push / grow / drag ----
+    const fixed = work.filter((b) => b.id !== id && fixedBarrier(b));
+    const directBarrierHit = fixed.some((b) => laneScope(b, D.lane) && overlapsInterval(newStart, newEnd, b.start, b.start + b.duration));
+    if (directBarrierHit) {
+      return { ok: false, invalidReason: 'pinned', error: 'Can’t drop there — a fixed event is in the way.' };
+    }
+
+    // Flexible Everyone events that D directly overlaps, or that a displaced Everyone
+    // event runs into, are stacked after D (and after each other) in original order.
+    const movedEveryone = [];
+    const movedEveryoneIds = new Set();
+    let cursor = newEnd;
+    const pendingEveryone = work
+      .filter((b) => b.lane === 'shared' && b.id !== id && !fixedBarrier(b))
+      .sort((a, b) => a.start - b.start || a.duration - b.duration);
+    let queue = pendingEveryone.filter((E) => overlapsInterval(newStart, newEnd, E.start, E.start + E.duration)).map((E) => E.id);
+    while (queue.length) {
+      const eid = queue.shift();
+      if (movedEveryoneIds.has(eid)) continue;
+      const E = work.find((b) => b.id === eid);
+      E.start = cursor;
+      cursor += E.duration;
+      movedEveryone.push(E);
+      movedEveryoneIds.add(E.id);
+      // Any other flexible Everyone event overlapped by E's new slot must follow it.
+      for (const F of pendingEveryone) {
+        if (F.id === E.id || movedEveryoneIds.has(F.id) || queue.includes(F.id)) continue;
+        if (overlapsInterval(E.start, E.start + E.duration, F.start, F.start + F.duration)) queue.push(F.id);
+      }
+      queue.sort((a, b) => work.find((x) => x.id === a).start - work.find((x) => x.id === b).start);
+    }
+
+    // A displaced Everyone event must not land on a fixed barrier or an Everyone
+    // event that was not displaced.
+    for (const E of movedEveryone) {
+      const eStart = E.start, eEnd = E.start + E.duration;
+      const hitsFixed = fixed.some((b) => overlapsInterval(eStart, eEnd, b.start, b.start + b.duration));
+      if (hitsFixed) return { ok: false, invalidReason: 'pinned', error: 'That would push an Everyone event onto a fixed event.' };
+      const hitsUnmoved = pendingEveryone.some((F) => !movedEveryoneIds.has(F.id) && overlapsInterval(eStart, eEnd, F.start, F.start + F.duration));
+      if (hitsUnmoved) return { ok: false, invalidReason: 'everyone', error: 'That would push an Everyone event into another Everyone event.' };
+    }
+
+    // Lane events overlapping D, a displaced Everyone event, or a previously pushed
+    // lane event are pushed later. Pushed lane events flow around Everyone events and
+    // fixed barriers without moving them.
+    const pushedLaneIds = new Set();
+    let changed = true, guard = 0;
+    while (changed && guard++ < 120) {
+      changed = false;
+      for (const lane of LANES) {
+        const arr = work.filter((b) => b.lane === lane).sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
+        for (const B of arr) {
+          if (B.id === id || fixedBarrier(B)) continue;
+          // active conflict = the dragged event, displaced Everyone events, or already-pushed lane events
+          let activeEnd = -Infinity;
+          const consider = (O) => {
+            if (!O || O.id === B.id) return;
+            if (O.id !== id && fixedBarrier(O)) return;
+            if (O.id !== id && !movedEveryoneIds.has(O.id) && !pushedLaneIds.has(O.id)) return;
+            if (!laneScope(O, lane)) return;
+            if (overlapsInterval(B.start, B.start + B.duration, O.start, O.start + O.duration)) {
+              activeEnd = Math.max(activeEnd, O.start + O.duration);
+            }
+          };
+          consider(D);
+          for (const E of movedEveryone) consider(E);
+          for (const O of work) {
+            if (pushedLaneIds.has(O.id) && O.lane === lane) consider(O);
+          }
+          if (activeEnd > -Infinity) {
+            const ns = Math.max(B.start, activeEnd);
+            if (ns > B.start + 0.001) {
+              B.start = ns;
+              pushedLaneIds.add(B.id);
+              changed = true;
+            }
+          }
+          // If this event is part of the push cascade, flow it past barriers (fixed
+          // events and Everyone events that were not displaced) without moving them.
+          if (!pushedLaneIds.has(B.id)) continue;
+          let guard2 = 0;
+          while (guard2++ < 30) {
+            let maxEnd = -Infinity;
+            for (const R of work) {
+              if (R.id === B.id) continue;
+              if (!laneScope(R, lane)) continue;
+              const isBarrier = fixedBarrier(R) || (R.lane === 'shared' && R.id !== id && !movedEveryoneIds.has(R.id));
+              if (!isBarrier) continue;
+              if (overlapsInterval(B.start, B.start + B.duration, R.start, R.start + R.duration)) {
+                maxEnd = Math.max(maxEnd, R.start + R.duration);
+              }
+            }
+            if (maxEnd > -Infinity) {
+              const ns = Math.max(B.start, maxEnd);
+              if (ns > B.start + 0.001) { B.start = ns; changed = true; }
+            } else break;
+          }
+        }
+      }
+    }
+
+    const v = validateSchedule(work);
+    if (!v.ok) return { ok: false, invalidReason: 'conflict', error: v.error };
+    if (work.some((b) => b.start + b.duration > DAY_END + 0.001)) {
+      return { ok: false, invalidReason: 'overflow', error: 'That pushes events past the end of the schedule.' };
+    }
+    return {
+      ok: true, blocks: work, changes: diffBlocks(base, work), draggedId: id,
+      pushedLaneIds: Array.from(pushedLaneIds), movedEveryoneIds: Array.from(movedEveryoneIds)
+    };
+  }
+
+  /* ------------------------------------------------------------------ */
   /* Quick family-wide offset                                            */
   /* ------------------------------------------------------------------ */
 
@@ -988,7 +1187,7 @@
     validateSchedule, settlePush, diffBlocks,
     completeBlock, getLaneGap, getLateOverrun, getSharedPostGap, getSharedPreGap,
     closeLaneGap, pushLateOverrun, closeSharedGap, closeSharedDoneGap,
-    applyEdit, applySkip, applyAdd, applyQuickOffset, applyDeltasToTemplate
+    applyEdit, applySkip, applyAdd, applyFlowEdit, applyQuickOffset, applyDeltasToTemplate
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = Engine;
