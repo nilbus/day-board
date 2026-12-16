@@ -112,6 +112,9 @@ function loadManifest() {
     throw new Error('contract/implementations.json must contain a non-empty implementations array');
   }
   const seen = new Set();
+  const knownFeatures = new Set(
+    fs.readdirSync(FEATURES_DIR).filter((name) => name.endsWith('.feature'))
+  );
   for (const entry of entries) {
     if (!entry.id) throw new Error('Implementation entry is missing id');
     if (seen.has(entry.id)) throw new Error(`Duplicate implementation id: ${entry.id}`);
@@ -122,8 +125,24 @@ function loadManifest() {
     if (entry.adapter && entry.report) {
       throw new Error(`Implementation "${entry.id}" must not set both adapter and report`);
     }
+    if (entry.features != null) {
+      if (!Array.isArray(entry.features) || entry.features.length === 0) {
+        throw new Error(`Implementation "${entry.id}" features must be a non-empty array of feature file names`);
+      }
+      for (const name of entry.features) {
+        if (!knownFeatures.has(name)) {
+          throw new Error(`Implementation "${entry.id}" references unknown feature file "${name}"`);
+        }
+      }
+    }
   }
   return entries;
+}
+
+function scenariosForImplementation(entry, scenarios) {
+  if (!entry.features) return scenarios;
+  const allowed = new Set(entry.features);
+  return scenarios.filter((s) => allowed.has(path.basename(s.file)));
 }
 
 function loadStepDefinitions() {
@@ -166,7 +185,7 @@ async function runScenario(scenario, definitions, adapter) {
   return { ok: true };
 }
 
-function createAdapterFactory(entry) {
+function loadAdapterClass(entry) {
   const adapterPath = path.resolve(__dirname, entry.adapter);
   const mod = require(adapterPath);
   const exportName = entry.export;
@@ -174,7 +193,7 @@ function createAdapterFactory(entry) {
   if (typeof Ctor !== 'function') {
     throw new Error(`Implementation "${entry.id}": adapter ${entry.adapter} does not export a constructor${exportName ? ` named "${exportName}"` : ''}`);
   }
-  return () => new Ctor();
+  return Ctor;
 }
 
 function loadExternalReport(entry, scenarios) {
@@ -227,9 +246,29 @@ function loadExternalReport(entry, scenarios) {
 async function runImplementation(entry, scenarios, definitions) {
   const results = new Map();
   if (entry.adapter) {
-    const createAdapter = createAdapterFactory(entry);
-    for (const scenario of scenarios) {
-      results.set(scenario, await runScenario(scenario, definitions, createAdapter()));
+    const Ctor = loadAdapterClass(entry);
+    try {
+      if (typeof Ctor.beforeAll === 'function') await Ctor.beforeAll();
+      for (const scenario of scenarios) {
+        const adapter = new Ctor();
+        try {
+          if (typeof adapter.init === 'function') await adapter.init();
+          results.set(scenario, await runScenario(scenario, definitions, adapter));
+        } catch (err) {
+          results.set(scenario, {
+            ok: false,
+            failure: `${scenario.file}:${scenario.line}: adapter lifecycle error\n    ${err && err.message ? err.message : String(err)}`,
+          });
+        } finally {
+          if (typeof adapter.dispose === 'function') {
+            try { await adapter.dispose(); } catch (_) { /* best-effort cleanup */ }
+          }
+        }
+      }
+    } finally {
+      if (typeof Ctor.shutdown === 'function') {
+        await Ctor.shutdown();
+      }
     }
   } else {
     const reportResults = loadExternalReport(entry, scenarios);
@@ -295,7 +334,7 @@ function renderCoverage(obligations, scenarios, summaries, sharedCoverage) {
   lines.push(`- **Shared executable suite:** ${scenarios.length} scenarios; ${sharedCoverage.executableCount} of ${obligations.size} obligations have executable proof (${Math.round((sharedCoverage.executableCount / obligations.size) * 100)}%); ${sharedCoverage.declaredCount} declared only`);
   lines.push(`- **Implementations tracked:** ${summaries.length} (${summaries.map((s) => s.entry.id).join(', ')})`);
   lines.push('');
-  lines.push('Every implementation below runs the exact same `contract/features/*.feature` scenarios. Coverage is not transferred between implementations: an obligation earns **Pass** for an implementation only when all scenarios tagged with it pass for that implementation. **Declared** means the shared suite has no executable scenario for that obligation yet.');
+  lines.push('`contract/features/*.feature` is the shared executable Contract suite. Each implementation runs the feature files declared in its `implementations.json` scope (default: all files), because some scenarios need engine fixtures that are not reachable through the browser UI and some need browser DOM/gesture driving that the pure-engine adapter does not have. Coverage is not transferred between implementations: an obligation earns **Pass** for an implementation only when all in-scope scenarios tagged with it pass for that implementation. **Declared** means no in-scope scenario proves that obligation for that implementation (it may still be proven in the engine column, or await a UI/device harness).');
   lines.push('');
   lines.push('## Implementation summary');
   lines.push('');
@@ -332,7 +371,7 @@ function renderCoverage(obligations, scenarios, summaries, sharedCoverage) {
 
   lines.push('## Obligation matrix');
   lines.push('');
-  lines.push('Status shown is per implementation: `✓ Pass` = all scenarios tagged with that obligation pass on that implementation; `✗ Fail` = at least one fails; `Declared` = no executable scenario yet in the shared suite.');
+  lines.push('Status shown is per implementation: `✓ Pass` = all in-scope scenarios tagged with that obligation pass on that implementation; `✗ Fail` = at least one fails; `Declared` = no in-scope executable scenario for that implementation yet.');
   lines.push('');
 
   const sections = new Map();
@@ -351,6 +390,25 @@ function renderCoverage(obligations, scenarios, summaries, sharedCoverage) {
       const proof = tagged.length ? `${tagged.length} scenario${tagged.length === 1 ? '' : 's'}` : '—';
       const cells = summaries.map((summary) => statusCell(summary.statuses.get(ob.id)));
       lines.push(`| ${ob.id} | ${proof} | ${cells.join(' | ')} |`);
+    }
+    lines.push('');
+  }
+
+  lines.push('## Implementation scope, notes, and limitations');
+  lines.push('');
+  for (const summary of summaries) {
+    const e = summary.entry;
+    const featureList = e.features ? e.features.join(', ') : 'all feature files';
+    lines.push(`### ${e.id}`);
+    lines.push('');
+    lines.push(`- **Feature scope:** ${featureList}`);
+    if (e.label) lines.push(`- **Label:** ${e.label}`);
+    if (Array.isArray(e.notes) && e.notes.length) {
+      for (const note of e.notes) lines.push(`- ${note}`);
+    } else if (typeof e.notes === 'string' && e.notes.trim()) {
+      lines.push(`- ${e.notes.trim()}`);
+    } else {
+      lines.push('- No additional scope notes.');
     }
     lines.push('');
   }
@@ -404,10 +462,14 @@ async function main() {
 
   const summaries = [];
   for (const entry of selected) {
-    console.log(`\nImplementation: ${entry.id} — ${entry.label || entry.id}${entry.adapter ? '' : ` (report: ${entry.report})`}`);
-    const results = await runImplementation(entry, scenarios, definitions);
+    const scopedScenarios = scenariosForImplementation(entry, scenarios);
+    if (scopedScenarios.length === 0) {
+      throw new Error(`Implementation "${entry.id}" has no scenarios in its feature scope`);
+    }
+    console.log(`\nImplementation: ${entry.id} — ${entry.label || entry.id}${entry.adapter ? '' : ` (report: ${entry.report})`} [${scopedScenarios.length} in-scope scenarios]`);
+    const results = await runImplementation(entry, scopedScenarios, definitions);
     let passed = 0;
-    for (const scenario of scenarios) {
+    for (const scenario of scopedScenarios) {
       const result = results.get(scenario);
       if (result.ok) {
         passed += 1;
@@ -417,9 +479,9 @@ async function main() {
         console.log(`    ${result.failure}`);
       }
     }
-    const summary = computeImplementationSummary(entry, obligations, scenarios, results);
+    const summary = computeImplementationSummary(entry, obligations, scopedScenarios, results);
     summaries.push(summary);
-    console.log(`  ${passed}/${scenarios.length} scenarios passed; Contract status: ${summary.met ? 'MET for executable obligations' : 'NOT MET'}`);
+    console.log(`  ${passed}/${scopedScenarios.length} scenarios passed; Contract status: ${summary.met ? 'MET for executable obligations' : 'NOT MET'}`);
   }
 
   const executableCount = [...obligations.keys()].filter((id) => scenarios.some((s) => s.tags.includes(id))).length;

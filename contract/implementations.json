@@ -7,7 +7,45 @@
       "role": "prototype",
       "scope": "scheduling engine",
       "adapter": "./adapters/mockup.js",
-      "export": "MockupAdapter"
+      "export": "MockupAdapter",
+      "features": [
+        "check-offs.feature",
+        "day-plans.feature",
+        "editing.feature",
+        "homeschool-day.feature",
+        "parent-flow.feature",
+        "quick-offset.feature"
+      ],
+      "notes": [
+        "Pure-engine fixture adapter (Node): loads engine.js directly and drives the deterministic scheduling, gap/overrun, quick-offset, edit, flow, and recurring day-plan rules. It does not exercise UI, gestures, chores, feedback, notifications, undo UI, sync, or hardware.",
+        "Engine-only scenarios use fresh fixture times and in-memory template/day blocks that are not reachable through the browser mockup UI, so browser-only UI scenarios are scoped to mockup-web instead."
+      ]
+    },
+    {
+      "id": "mockup-web",
+      "label": "HTML mockup rendered UI in headless Chrome",
+      "platform": "HTML/JS mockup in headless Chrome (CDP)",
+      "role": "prototype",
+      "scope": "browser-observable UI",
+      "tier": "full",
+      "adapter": "./adapters/mockup-web.js",
+      "export": "MockupWebAdapter",
+      "features": [
+        "web-checkoffs-undo.feature",
+        "web-chores.feature",
+        "web-feedback-activity.feature",
+        "web-layout-modes.feature",
+        "web-offset-editor.feature",
+        "web-phone-flow.feature"
+      ],
+      "notes": [
+        "Drives the actual rendered HTML mockup in headless Chrome via the Chrome DevTools Protocol: DOM/visible controls, real pointer drag/resize, synthetic touch, clipboard, and live iPad/phone state. A fresh browser tab starts each scenario at the sample Wednesday 9:52 AM seed; browser/server processes are closed after the run.",
+        "Mock-only and partial fulfillment: the mockup has no backend/APNs, cloud sync, persistence across reload, native Single App Mode, or hardware sleep/wake. Push notifications are in-frame banner simulations, feedback transcripts are simulated and labeled mock transcripts, captured audio stays in the browser tab, and the 30-day Activity log is seeded sample history plus this session. FB-*, LOG-*, UNDO-*, CHECK-8, and the in-frame push-banner/notification-rule checks describe observed mock UI flows, not native/cloud delivery.",
+        "Kept Declared for mockup-web rather than falsely claimed: NOTIF-1 (real APNs delivery to both parents; in-frame banner behavior and rules are exercised under CHECK-8/LOG-1/FB-1 but do not satisfy the APNs obligation), DATA-1 (managed-cloud remote sync and state across app restart), DATA-2 (US-region cloud bucket, row-level auth, on-device transcription, audio removal after upload), PRD-4 (one real school week + iPad sleep/wake acceptance), DEV-1/DEV-2/DEV-3 (fridge hardware setup, Single App Mode, hardware sleep/wake), and PRD-6 (native platform targets).",
+        "Known browser gaps left Declared for mockup-web: OFFSET-4 has no independent quick-offset control on the Template/Weekdays tab (quick offset is on Today with an optional also-update-recurring-plan choice that updates today and recurring sources together); SCHED-7, SCHED-8, SCHED-9, and FLOW-12 (rolling day tabs, inherited read-only Weekdays blocks, future one-off/recurring events, day-specific flow) are currently proven only by the engine slice, not browser scenarios; EDIT-4's retime-into-a-pin jump is an engine edit path while phone timeline drops into pins are refused by FLOW-4. PRD-1/PRD-5/PRD-6 are account-scope/native obligations not testable in the single-tab mockup.",
+        "DEV-4 browser proof is structural/readable-layout evidence (landscape width, computed lane/title font sizes, large clock), not an across-the-kitchen human usability study. CHECK-8/LOG-1 notification-rule proofs verify the mock's in-frame banner/rule behavior and Undo actions only.",
+        "Browser-only scenarios are in contract/features/web-*.feature and are tagged with existing Contract obligation IDs. Engine fixture scenarios (fresh 8:45 / arbitrary-clock days) are not runnable through the UI controls and remain scoped to mockup-engine; coverage is never transferred between the two implementations."
+      ]
     }
   ]
 }

@@ -83,17 +83,28 @@ The product requirements extracted from the Fridge iPad session (pre- and post-c
 Contract can later judge the native iPad/iPhone apps or a port.
 
 The executable Contract is standard Gherkin feature files in [`contract/features/`](contract/features), run against
-a capability adapter for this mockup by a zero-dependency Node runner:
+capability adapters by a zero-dependency Node runner:
 
 ```bash
-node contract/run.js                  # run the Contract and print status + coverage
-node contract/run.js --write-coverage # regenerate CONTRACT_COVERAGE.md
+node contract/run.js                      # run every registered implementation
+node contract/run.js --impl mockup-engine # pure scheduling engine slice (fast)
+node contract/run.js --impl mockup-web    # rendered HTML mockup in headless Chrome (CDP)
+node contract/run.js --write-coverage     # regenerate CONTRACT_COVERAGE.md
+node tests/engine.test.js                 # engine unit regression tests
+bin/contract-check --fast                 # fast local gate (engine + fast-tier implementations)
+bin/contract-check --full                 # full local gate (includes browser UI + coverage)
 ```
 
-See [`contract/README.md`](contract/README.md) for the chosen approach (Gherkin + capability adapter), what is
-currently executable vs declared, the multi-implementation tracking model (shared features; per-implementation
-adapter or native conformance report; obligation × implementation matrix), and the porting recipe. Published
-contract coverage is in [`CONTRACT_COVERAGE.md`](CONTRACT_COVERAGE.md).
+`mockup-web` drives the actual rendered HTML mockup in headless Chrome (no npm dependencies; requires Chrome and
+Node 22+, or set `CHROME_PATH`). It exercises real pointer/touch drag and resize, layout/modes, check-offs/gaps/late
+push, quick offset, editor/skip/add, chores, feedback capture/Inbox/clipboard fallback, undo/activity, and
+notification-rule simulations, publishing per-implementation coverage and mock-only limitations in
+[`CONTRACT_COVERAGE.md`](CONTRACT_COVERAGE.md). Obligations the mock merely simulates (real APNs pushes, cloud sync
+and privacy, native kiosk/sleep-wake, etc.) stay Declared and are explained in the report notes.
+
+See [`contract/README.md`](contract/README.md) for the chosen approach (Gherkin + capability adapters), browser
+requirements, feature scoping, what is executable vs declared, the multi-implementation tracking model, and the
+porting recipe.
 
 ## Files
 
