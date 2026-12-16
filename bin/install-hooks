@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+chmod +x .githooks/pre-commit .githooks/commit-msg .githooks/pre-push bin/contract-check bin/contract-guard
+git config core.hooksPath .githooks
+echo "Installed git hooks from .githooks (core.hooksPath=.githooks)"

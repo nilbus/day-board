@@ -1,0 +1,99 @@
+#!/usr/bin/env node
+'use strict';
+
+/*
+ * Local Contract verification gate.
+ *
+ *   bin/contract-check --fast
+ *     Fast pre-commit gate: engine tests + fast-tier contract implementations.
+ *     Never overwrites the full coverage report.
+ *
+ *   bin/contract-check --full [--require-committed-coverage]
+ *     Full gate: engine tests + every implementation in contract/implementations.json,
+ *     regenerates CONTRACT_COVERAGE.md. With --require-committed-coverage (pre-push),
+ *     fails if the generated report is not committed/clean.
+ */
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+
+const ROOT = path.resolve(__dirname, '..');
+const ARGS = process.argv.slice(2);
+const FULL = ARGS.includes('--full');
+const FAST = ARGS.includes('--fast') || !FULL;
+const REQUIRE_CLEAN_COVERAGE = ARGS.includes('--require-committed-coverage');
+
+function run(label, cmd, args, opts = {}) {
+  console.log(`\n▶ ${label}`);
+  try {
+    execFileSync(cmd, args, {
+      cwd: ROOT,
+      stdio: 'inherit',
+      env: process.env,
+      ...opts,
+    });
+  } catch (err) {
+    console.error(`\n✗ ${label} failed`);
+    process.exit(typeof err.status === 'number' ? err.status : 1);
+  }
+}
+
+function loadManifest() {
+  const manifestPath = path.join(ROOT, 'contract', 'implementations.json');
+  if (!fs.existsSync(manifestPath)) return [];
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  return Array.isArray(manifest.implementations) ? manifest.implementations : [];
+}
+
+function main() {
+  if (FULL && FAST && ARGS.includes('--full') && ARGS.includes('--fast')) {
+    throw new Error('Pass only one of --fast or --full');
+  }
+
+  console.log(`Contract gate: ${FULL ? 'FULL' : 'FAST'}`);
+
+  run('Engine unit tests', process.execPath, ['tests/engine.test.js']);
+
+  const manifest = loadManifest();
+  if (manifest.length === 0) {
+    console.error('No implementations found in contract/implementations.json');
+    process.exit(1);
+  }
+
+  if (FULL) {
+    run('Full contract suite + regenerate coverage', process.execPath, ['contract/run.js', '--write-coverage']);
+    if (REQUIRE_CLEAN_COVERAGE) {
+      const status = execFileSync('git', ['status', '--porcelain=v1', '--', 'CONTRACT_COVERAGE.md'], {
+        cwd: ROOT,
+        encoding: 'utf8',
+      }).trim();
+      if (status) {
+        console.error('\n✗ CONTRACT_COVERAGE.md was updated by the full check and is not committed.');
+        console.error('  Stage and commit the regenerated report, then push again.');
+        process.exit(1);
+      }
+      console.log('\n✓ CONTRACT_COVERAGE.md is current and committed');
+    }
+  } else {
+    // Default tier is fast; entries marked "tier": "full" are slow (browser/UI/device) and run only in full.
+    const fastIds = manifest
+      .filter((entry) => entry.tier !== 'full')
+      .map((entry) => entry.id);
+    if (fastIds.length === 0) {
+      console.log('\n(No fast-tier implementations registered; fast contract check skipped.)');
+    } else {
+      console.log(`\nFast-tier implementations: ${fastIds.join(', ')}`);
+      run('Fast contract implementations', process.execPath, ['contract/run.js', '--impl', fastIds.join(',')]);
+    }
+  }
+
+  console.log(`\n✓ Contract ${FULL ? 'FULL' : 'FAST'} gate passed`);
+}
+
+try {
+  main();
+} catch (err) {
+  console.error(err && err.stack ? err.stack : String(err));
+  process.exit(1);
+}

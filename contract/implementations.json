@@ -1,0 +1,13 @@
+{
+  "implementations": [
+    {
+      "id": "mockup-engine",
+      "label": "HTML mockup scheduling engine",
+      "platform": "HTML/JS mockup",
+      "role": "prototype",
+      "scope": "scheduling engine",
+      "adapter": "./adapters/mockup.js",
+      "export": "MockupAdapter"
+    }
+  ]
+}
