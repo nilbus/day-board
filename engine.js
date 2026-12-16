@@ -13,6 +13,15 @@
     monday: 'Monday', tuesday: 'Tuesday', wednesday: 'Wednesday',
     thursday: 'Thursday', friday: 'Friday'
   };
+  const DAY_KEYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+  const DAY_LABELS = {
+    sunday: 'Sunday', monday: 'Monday', tuesday: 'Tuesday', wednesday: 'Wednesday',
+    thursday: 'Thursday', friday: 'Friday', saturday: 'Saturday'
+  };
+  const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const DEMO_DATE = '2026-12-16'; // Wednesday, December 16, 2026
+  const DEMO_DATE_LABEL = 'Wednesday, December 16';
+  const MS_DAY = 24 * 60 * 60 * 1000;
   const LANE_LABELS = { locke: 'Locke', ed: 'Ed', shared: 'Shared', family: 'Family', anyone: 'Anyone' };
 
   const PEOPLE = {
@@ -27,6 +36,122 @@
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const pad2 = (n) => String(n).padStart(2, '0');
   const uid = (prefix = 'b') => `${prefix}-${Math.random().toString(36).slice(2, 8)}${Date.now().toString(36).slice(-2)}`;
+
+  /* ------------------------------------------------------------------ */
+  /* Dates, weekdays, and recurrence                                     */
+  /* ------------------------------------------------------------------ */
+
+  function parseISODate(iso) {
+    const parts = String(iso).split('-').map(Number);
+    return new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+  }
+  function toISODate(date) {
+    return `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}-${pad2(date.getUTCDate())}`;
+  }
+  function addDays(iso, n) {
+    const d = parseISODate(iso);
+    d.setUTCDate(d.getUTCDate() + n);
+    return toISODate(d);
+  }
+  function daysBetween(a, b) {
+    return Math.round((parseISODate(b).getTime() - parseISODate(a).getTime()) / MS_DAY);
+  }
+  function dayKeyForDate(iso) {
+    return DAY_KEYS[parseISODate(iso).getUTCDay()];
+  }
+  function dayLabelForDate(iso) {
+    return DAY_LABELS[dayKeyForDate(iso)];
+  }
+  function isWeekdayDate(iso) {
+    const k = dayKeyForDate(iso);
+    return k !== 'saturday' && k !== 'sunday';
+  }
+  function weekdayOrdinal(iso) {
+    return Math.floor((parseISODate(iso).getUTCDate() - 1) / 7) + 1;
+  }
+  function dateLabel(iso) {
+    const d = parseISODate(iso);
+    return `${DAY_LABELS[dayKeyForDate(iso)]}, ${MONTH_LABELS[d.getUTCMonth()]} ${d.getUTCDate()}`;
+  }
+  function shortDateLabel(iso) {
+    const d = parseISODate(iso);
+    return `${DAY_LABELS[dayKeyForDate(iso)].slice(0, 3)} ${d.getUTCDate()}`;
+  }
+  function nextDays(startIso, count = 7) {
+    const out = [];
+    for (let i = 0; i < count; i++) out.push(addDays(startIso, i));
+    return out;
+  }
+  function ordinalWord(n) {
+    return n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3rd' : n === 4 ? '4th' : '5th';
+  }
+  function ordinalListLabel(ordinals) {
+    const words = (ordinals || []).slice().sort((a, b) => a - b).map(ordinalWord);
+    if (!words.length) return '';
+    if (words.length === 1) return words[0];
+    return `${words.slice(0, -1).join(', ')} & ${words[words.length - 1]}`;
+  }
+
+  /**
+   * Normalize a recurrence rule.
+   *   null                          → one-off on anchorDate
+   *   { type:'weekly', interval:1 } → weekly; interval:N → every N weeks
+   *   { type:'nth', ordinals:[1,3] }→ 1st & 3rd weekday of each month
+   */
+  function normalizeRecurrence(rule) {
+    if (rule == null) return { ok: true, rule: null };
+    if (typeof rule !== 'object') return { ok: false, error: 'Pick a valid recurrence.' };
+    if (rule.type === 'weekly') {
+      const interval = rule.interval == null ? 1 : Number(rule.interval);
+      if (!Number.isInteger(interval) || interval < 1 || interval > 12) {
+        return { ok: false, error: 'Repeat interval must be between 1 and 12 weeks.' };
+      }
+      return { ok: true, rule: { type: 'weekly', interval } };
+    }
+    if (rule.type === 'nth') {
+      const ordinals = Array.from(new Set((rule.ordinals || [])
+        .map(Number)
+        .filter((n) => Number.isInteger(n) && n >= 1 && n <= 5)))
+        .sort((a, b) => a - b);
+      if (!ordinals.length) return { ok: false, error: 'Pick at least one weekday of the month (1st–5th).' };
+      return { ok: true, rule: { type: 'nth', ordinals } };
+    }
+    return { ok: false, error: 'Pick a valid recurrence.' };
+  }
+
+  function occursOn(def, dateIso) {
+    if (!def || !def.anchorDate) return false;
+    const rule = def.recurrence;
+    if (!rule) return dateIso === def.anchorDate;
+    if (dateIso < def.anchorDate) return false;
+    if (dayKeyForDate(dateIso) !== dayKeyForDate(def.anchorDate)) return false;
+    if (rule.type === 'weekly') {
+      const diff = daysBetween(def.anchorDate, dateIso);
+      if (diff < 0 || diff % 7 !== 0) return false;
+      return (diff / 7) % Math.max(1, rule.interval || 1) === 0;
+    }
+    if (rule.type === 'nth') {
+      return (rule.ordinals || []).includes(weekdayOrdinal(dateIso));
+    }
+    return false;
+  }
+
+  function eventsForDate(dayEvents, dateIso) {
+    return (dayEvents || []).filter((ev) => occursOn(ev, dateIso));
+  }
+
+  function recurrenceDescription(rule, anchorDate) {
+    const day = dayLabelForDate(anchorDate);
+    if (!rule) return `Once on ${shortDateLabel(anchorDate)}`;
+    if (rule.type === 'weekly') {
+      if (rule.interval === 1) return `Every ${day}`;
+      return `Every ${rule.interval} weeks on ${day}`;
+    }
+    if (rule.type === 'nth') {
+      return `${ordinalListLabel(rule.ordinals)} ${day} of each month`;
+    }
+    return '';
+  }
 
   function fmtTime(m, opts = {}) {
     if (m == null || Number.isNaN(m)) return '';
@@ -76,24 +201,42 @@
     ];
   }
 
-  function templateBlocksFor(day) {
-    const sharedTitle = {
-      monday: 'Family Hike',
-      tuesday: 'Library Trip',
-      wednesday: 'Family Hike',
-      thursday: 'Co-op Day',
-      friday: 'Park Day'
-    }[day] || 'Family Hike';
-    return baseBlocks(sharedTitle).map((b) => Object.assign({}, b, {
+  function weekdayBlocksFor() {
+    return baseBlocks('Family Hike').map((b) => Object.assign({}, b, {
       status: 'upcoming', doneAt: null, doneBy: null, latePending: false, gapClosed: false, pushedStart: false
     }));
   }
 
-  function createSeedData() {
-    const templates = {};
-    WEEKDAYS.forEach((d) => { templates[d] = templateBlocksFor(d); });
+  function seedDayEvents() {
+    return [
+      {
+        id: 'day-coop', title: 'Co-op Day', lane: 'shared', start: 11 * 60 + 30, duration: 60, pinned: true,
+        anchorDate: '2026-12-17', recurrence: { type: 'weekly', interval: 1 }
+      },
+      {
+        id: 'day-park', title: 'Park Day', lane: 'shared', start: 17 * 60 + 30, duration: 60, pinned: false,
+        anchorDate: '2026-12-18', recurrence: { type: 'weekly', interval: 2 }
+      },
+      {
+        id: 'day-birthday', title: 'Birthday Party', lane: 'shared', start: 14 * 60, duration: 120, pinned: true,
+        anchorDate: '2026-12-19', recurrence: null
+      },
+      {
+        id: 'day-soccer', title: 'Soccer Game', lane: 'shared', start: 10 * 60, duration: 60, pinned: true,
+        anchorDate: '2026-12-19', recurrence: { type: 'weekly', interval: 1 }
+      },
+      {
+        id: 'day-library', title: 'Library Trip', lane: 'shared', start: 17 * 60 + 15, duration: 45, pinned: true,
+        anchorDate: '2026-12-21', recurrence: { type: 'nth', ordinals: [1, 3] }
+      }
+    ];
+  }
 
-    const todayBlocks = clone(templates.wednesday);
+  function createSeedData() {
+    const weekdaysBlocks = weekdayBlocksFor();
+    const dayEvents = seedDayEvents();
+    const todayResolved = resolveDayPlan(DEMO_DATE, weekdaysBlocks, dayEvents);
+    const todayBlocks = todayResolved.ok ? todayResolved.blocks : weekdayBlocksFor();
     // Seed: Play Outside done slightly early (gap long expired by 9:52).
     const outside = todayBlocks.find((b) => b.id === 'outside');
     outside.status = 'done'; outside.doneAt = 558; outside.doneBy = 'family'; outside.pushedStart = true; outside.gapClosed = false; outside.latePending = false;
@@ -151,9 +294,11 @@
 
     return {
       simNow: 9 * 60 + 52,
+      todayDate: DEMO_DATE,
       ipadMode: 'homeschool',
+      weekdaysBlocks,
+      dayEvents,
       todayBlocks,
-      templates,
       chores,
       feedback,
       activity
@@ -1147,49 +1292,407 @@
     return { ok: true, blocks: out, changes: diffBlocks(base, out), delta };
   }
 
+  /* ------------------------------------------------------------------ */
+  /* Weekdays plan + day-specific events + resolved day plans           */
+  /* ------------------------------------------------------------------ */
+
+  function weekdayBaseBlock(b) {
+    return Object.assign({}, clone(b), {
+      origin: 'weekdays', inherited: true, readOnly: true,
+      status: b.status || 'upcoming', doneAt: b.doneAt || null, doneBy: b.doneBy || null,
+      latePending: !!b.latePending, gapClosed: !!b.gapClosed, pushedStart: !!b.pushedStart
+    });
+  }
+
+  function dayEventBlock(def) {
+    return {
+      id: def.id, title: def.title, lane: def.lane, start: def.start, duration: def.duration, pinned: !!def.pinned,
+      origin: 'day', inherited: false, readOnly: false,
+      anchorDate: def.anchorDate, recurrence: def.recurrence ? clone(def.recurrence) : null,
+      status: 'upcoming', doneAt: null, doneBy: null, latePending: false, gapClosed: false, pushedStart: false
+    };
+  }
+
+  function defToBlock(def) {
+    return dayEventBlock(def);
+  }
+
   /**
-   * Apply the concrete start/duration deltas from a today-operation onto the template.
-   * Used for "Also update Wednesday template". Returns {ok, blocks} or falls back to undefined.
+   * Reorganize inherited Weekdays blocks around day-specific anchors using the same
+   * flow rules as dragging/resizing. Day-specific anchors keep their authored times;
+   * inherited flexible events flow around them (including Everyone cascades) and
+   * inherited pins stay fixed. A day-specific event colliding with an inherited pin
+   * is refused.
+   */
+  function overlayInheritedAroundAnchors(inheritedBlocks, anchors) {
+    const work = clone(inheritedBlocks).concat(clone(anchors));
+    const anchorIds = new Set(anchors.map((a) => a.id));
+    const fixedBarrier = (b) => !!b.pinned || anchorIds.has(b.id);
+    const laneScope = (other, lane) => lane === 'shared' ? true : (other.lane === 'shared' || other.lane === lane);
+    const anchored = anchors.slice().sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
+
+    // Day-specific events may not land on inherited fixed blocks.
+    for (const A of anchored) {
+      for (const P of work) {
+        if (P.id === A.id || !P.pinned || anchorIds.has(P.id)) continue;
+        if (!laneScope(P, A.lane)) continue;
+        if (overlapsInterval(A.start, A.start + A.duration, P.start, P.start + P.duration)) {
+          return { ok: false, invalidReason: 'pinned', error: `“${A.title}” overlaps fixed “${P.title}” — pick another time.` };
+        }
+      }
+    }
+
+    for (const A of anchored) {
+      const D = work.find((b) => b.id === A.id);
+      const fixed = work.filter((b) => b.id !== D.id && fixedBarrier(b));
+      const directBarrierHit = fixed.some((b) => laneScope(b, D.lane) &&
+        overlapsInterval(D.start, D.start + D.duration, b.start, b.start + b.duration));
+      if (directBarrierHit) {
+        return { ok: false, invalidReason: 'pinned', error: 'Can’t place there — a fixed event is in the way.' };
+      }
+
+      // Flexible inherited Everyone events directly overlapped by the anchor move
+      // after it and cascade into other Everyone events they hit.
+      const movedEveryone = [];
+      const movedEveryoneIds = new Set();
+      let cursor = D.start + D.duration;
+      const pendingEveryone = work
+        .filter((b) => b.lane === 'shared' && b.id !== D.id && !fixedBarrier(b))
+        .sort((a, b) => a.start - b.start || a.duration - b.duration);
+      const queue = pendingEveryone
+        .filter((E) => overlapsInterval(D.start, D.start + D.duration, E.start, E.start + E.duration))
+        .map((E) => E.id);
+      while (queue.length) {
+        const eid = queue.shift();
+        if (movedEveryoneIds.has(eid)) continue;
+        const E = work.find((b) => b.id === eid);
+        E.start = cursor;
+        cursor += E.duration;
+        movedEveryone.push(E);
+        movedEveryoneIds.add(E.id);
+        for (const F of pendingEveryone) {
+          if (F.id === E.id || movedEveryoneIds.has(F.id) || queue.includes(F.id)) continue;
+          if (overlapsInterval(E.start, E.start + E.duration, F.start, F.start + F.duration)) queue.push(F.id);
+        }
+        queue.sort((a, b) => work.find((x) => x.id === a).start - work.find((x) => x.id === b).start);
+      }
+      for (const E of movedEveryone) {
+        const eStart = E.start, eEnd = E.start + E.duration;
+        const hitsFixed = fixed.some((b) => overlapsInterval(eStart, eEnd, b.start, b.start + b.duration));
+        if (hitsFixed) {
+          return { ok: false, invalidReason: 'pinned', error: 'That would push an Everyone event onto a fixed event.' };
+        }
+        const hitsUnmoved = pendingEveryone.some((F) => !movedEveryoneIds.has(F.id) &&
+          overlapsInterval(eStart, eEnd, F.start, F.start + F.duration));
+        if (hitsUnmoved) {
+          return { ok: false, invalidReason: 'everyone', error: 'That would push an Everyone event into another Everyone event.' };
+        }
+      }
+
+      // Inherited lane events overlapping the anchor or displaced Everyone events
+      // flow later and around barriers (pins / other anchors / unmoved Everyone).
+      const pushedLaneIds = new Set();
+      let changed = true, guard = 0;
+      while (changed && guard++ < 120) {
+        changed = false;
+        for (const lane of LANES) {
+          const arr = work.filter((b) => b.lane === lane).sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
+          for (const B of arr) {
+            if (B.id === D.id || fixedBarrier(B)) continue;
+            let activeEnd = -Infinity;
+            const consider = (O) => {
+              if (!O || O.id === B.id) return;
+              if (O.id !== D.id && fixedBarrier(O)) return;
+              if (O.id !== D.id && !movedEveryoneIds.has(O.id) && !pushedLaneIds.has(O.id)) return;
+              if (!laneScope(O, lane)) return;
+              if (overlapsInterval(B.start, B.start + B.duration, O.start, O.start + O.duration)) {
+                activeEnd = Math.max(activeEnd, O.start + O.duration);
+              }
+            };
+            consider(D);
+            for (const E of movedEveryone) consider(E);
+            for (const O of work) {
+              if (pushedLaneIds.has(O.id) && O.lane === lane) consider(O);
+            }
+            if (activeEnd > -Infinity) {
+              const ns = Math.max(B.start, activeEnd);
+              if (ns > B.start + 0.001) {
+                B.start = ns;
+                pushedLaneIds.add(B.id);
+                changed = true;
+              }
+            }
+            if (!pushedLaneIds.has(B.id)) continue;
+            let guard2 = 0;
+            while (guard2++ < 30) {
+              let maxEnd = -Infinity;
+              for (const R of work) {
+                if (R.id === B.id) continue;
+                if (!laneScope(R, lane)) continue;
+                const isBarrier = fixedBarrier(R) ||
+                  (R.lane === 'shared' && R.id !== D.id && !movedEveryoneIds.has(R.id));
+                if (!isBarrier) continue;
+                if (overlapsInterval(B.start, B.start + B.duration, R.start, R.start + R.duration)) {
+                  maxEnd = Math.max(maxEnd, R.start + R.duration);
+                }
+              }
+              if (maxEnd > -Infinity) {
+                const ns = Math.max(B.start, maxEnd);
+                if (ns > B.start + 0.001) { B.start = ns; changed = true; }
+              } else break;
+            }
+          }
+        }
+      }
+    }
+
+    const v = validateSchedule(work);
+    if (!v.ok) return { ok: false, error: v.error };
+    if (work.some((b) => b.start + b.duration > DAY_END + 0.001)) {
+      return { ok: false, invalidReason: 'overflow', error: 'That pushes events past the end of the schedule.' };
+    }
+    return { ok: true, blocks: work };
+  }
+
+  /**
+   * Resolve the plan for one calendar date:
+   *   Mon–Fri = inherited Weekdays blocks (read-only) flowed around day-specific events
+   *   Sat/Sun = day-specific events only (no Weekdays inheritance)
+   */
+  function resolveDayPlan(dateIso, weekdaysBlocks, dayEvents) {
+    const anchors = eventsForDate(dayEvents || [], dateIso).map(defToBlock);
+    const av = validateSchedule(anchors);
+    if (!av.ok) return { ok: false, error: av.error };
+    const inherited = isWeekdayDate(dateIso)
+      ? clone(weekdaysBlocks || []).map(weekdayBaseBlock)
+      : [];
+    const iv = validateSchedule(inherited);
+    if (!iv.ok) return { ok: false, error: iv.error };
+    if (!anchors.length) return { ok: true, blocks: inherited.sort(byStart) };
+    const overlayed = overlayInheritedAroundAnchors(inherited, anchors);
+    if (!overlayed.ok) return overlayed;
+    return { ok: true, blocks: overlayed.blocks.sort(byStart) };
+  }
+
+  function applyDefPositionsFromBlocks(dayEvents, blocks) {
+    for (const b of blocks) {
+      const d = dayEvents.find((x) => x.id === b.id);
+      if (!d) continue;
+      d.start = b.start;
+      d.duration = b.duration;
+      d.pinned = !!b.pinned;
+    }
+  }
+
+  /** Add a one-off or recurring day-specific event on a date. Pure. */
+  function addDayEvent(weekdaysBlocks, dayEvents, input) {
+    const date = input.date || input.anchorDate || DEMO_DATE;
+    const title = String(input.title || '').trim();
+    if (!title) return { ok: false, error: 'Title is required' };
+    const lane = input.lane;
+    if (!['locke', 'ed', 'shared'].includes(lane)) return { ok: false, error: 'Pick a lane' };
+    const start = Math.round(input.start);
+    const duration = Math.round(input.duration);
+    if (start == null || Number.isNaN(start) || start < 0) return { ok: false, error: 'Pick a start time' };
+    if (duration < 5) return { ok: false, error: 'Duration must be at least 5 minutes' };
+    const norm = normalizeRecurrence(input.recurrence === undefined ? null : input.recurrence);
+    if (!norm.ok) return norm;
+    const id = input.id || uid('d');
+    const def = {
+      id, title, lane, start, duration, pinned: !!input.pinned,
+      anchorDate: date, recurrence: norm.rule
+    };
+    if (!occursOn(def, date)) {
+      return { ok: false, error: `That recurrence doesn’t include ${dateLabel(date)} — pick this date’s weekday occurrence or change the date.` };
+    }
+    const updated = clone(dayEvents || []);
+    const applicable = eventsForDate(updated, date).map(defToBlock);
+    const addRes = applyAdd(applicable, { id, title, lane, start, duration, pinned: !!input.pinned }, { template: true });
+    if (!addRes.ok) return addRes;
+    applyDefPositionsFromBlocks(updated, addRes.blocks);
+    updated.push(def);
+    const resolved = resolveDayPlan(date, weekdaysBlocks, updated);
+    if (!resolved.ok) return resolved;
+    const before = resolveDayPlan(date, weekdaysBlocks, dayEvents || []);
+    const changes = before.ok ? diffBlocks(before.blocks, resolved.blocks) : [];
+    return { ok: true, dayEvents: updated, eventId: id, blocks: resolved.blocks, changes, event: clone(def) };
+  }
+
+  /** Edit title/pin/recurrence (and optionally times) of a day-specific event. Pure. */
+  function updateDayEvent(weekdaysBlocks, dayEvents, dateIso, id, input) {
+    const idx = (dayEvents || []).findIndex((d) => d.id === id);
+    if (idx === -1) return { ok: false, error: 'Event not found' };
+    const current = dayEvents[idx];
+    const updated = clone(dayEvents);
+    const target = updated[idx];
+    if (input.title !== undefined) {
+      const title = String(input.title || '').trim();
+      if (!title) return { ok: false, error: 'Title is required' };
+      target.title = title;
+    }
+    if (input.pinned !== undefined) target.pinned = !!input.pinned;
+    if (input.recurrence !== undefined) {
+      const norm = normalizeRecurrence(input.recurrence);
+      if (!norm.ok) return norm;
+      target.recurrence = norm.rule;
+    }
+    if (input.start != null) target.start = Math.round(input.start);
+    if (input.duration != null) target.duration = Math.round(input.duration);
+    const before = resolveDayPlan(dateIso, weekdaysBlocks, dayEvents);
+    const after = resolveDayPlan(dateIso, weekdaysBlocks, updated);
+    if (!after.ok) return after;
+    const changes = before.ok ? diffBlocks(before.blocks, after.blocks) : [];
+    const changed = current.title !== target.title || !!current.pinned !== !!target.pinned ||
+      JSON.stringify(current.recurrence || null) !== JSON.stringify(target.recurrence || null) ||
+      current.start !== target.start || current.duration !== target.duration;
+    return { ok: true, dayEvents: updated, blocks: after.blocks, changes, changed };
+  }
+
+  /** Drag/resize a day-specific event on a date; other day-specific events flow too. Pure. */
+  function applyDayFlowEdit(weekdaysBlocks, dayEvents, dateIso, id, input) {
+    const def = (dayEvents || []).find((d) => d.id === id);
+    if (!def) return { ok: false, error: 'Event not found' };
+    if (!occursOn(def, dateIso)) return { ok: false, error: 'Event not found on this date' };
+    const applicable = eventsForDate(dayEvents, dateIso).map(defToBlock);
+    const res = applyFlowEdit(applicable, id, input, { template: true });
+    if (!res.ok) return res;
+    const updated = clone(dayEvents);
+    applyDefPositionsFromBlocks(updated, res.blocks);
+    const resolved = resolveDayPlan(dateIso, weekdaysBlocks, updated);
+    if (!resolved.ok) return resolved;
+    const before = resolveDayPlan(dateIso, weekdaysBlocks, dayEvents);
+    return Object.assign({}, res, {
+      ok: true, dayEvents: updated, blocks: resolved.blocks,
+      changes: before.ok ? diffBlocks(before.blocks, resolved.blocks) : res.changes
+    });
+  }
+
+  /** Skip/remove a day-specific event series (with optional gap pull among day events). Pure. */
+  function skipDayEvent(weekdaysBlocks, dayEvents, dateIso, id, input = {}) {
+    const def = (dayEvents || []).find((d) => d.id === id);
+    if (!def) return { ok: false, error: 'Event not found' };
+    const applicable = eventsForDate(dayEvents, dateIso).map(defToBlock);
+    const res = applySkip(applicable, id, { keepGap: !!input.keepGap }, { template: true });
+    if (!res.ok) return res;
+    let updated = clone(dayEvents).filter((d) => d.id !== id);
+    applyDefPositionsFromBlocks(updated, res.blocks);
+    const resolved = resolveDayPlan(dateIso, weekdaysBlocks, updated);
+    if (!resolved.ok) return resolved;
+    return { ok: true, dayEvents: updated, blocks: resolved.blocks, pulled: res.pulled, removedId: id };
+  }
+
+  /**
+   * Apply the relative start/duration/pin/title deltas from a today-operation onto the
+   * Weekdays plan. Used for "Also update Weekdays" on an inherited block, and for new
+   * today blocks added to Weekdays. Returns {ok, blocks}.
    */
   function applyDeltasToTemplate(templateBlocks, beforeToday, afterToday, removedIds = []) {
     const beforeMap = new Map(beforeToday.map((b) => [b.id, b]));
     const afterMap = new Map(afterToday.map((b) => [b.id, b]));
     const removed = new Set(removedIds);
-    let out = clone(templateBlocks).filter((b) => !removed.has(b.id));
+    const out = clone(templateBlocks).filter((b) => !removed.has(b.id));
     const moved = new Set();
     out.forEach((tb) => {
       const bt = beforeMap.get(tb.id), at = afterMap.get(tb.id);
       if (!bt || !at) return;
-      if (bt.start !== at.start || bt.duration !== at.duration || !!bt.pinned !== !!at.pinned) {
-        tb.start = at.start; tb.duration = at.duration; tb.pinned = !!at.pinned;
-        moved.add(tb.id);
+      const dStart = at.start - bt.start;
+      const dDur = at.duration - bt.duration;
+      const pinChanged = !!bt.pinned !== !!at.pinned;
+      const titleChanged = bt.title !== at.title;
+      if (dStart !== 0 || dDur !== 0 || pinChanged || titleChanged) {
+        tb.start = Math.max(0, tb.start + dStart);
+        tb.duration = Math.max(5, tb.duration + dDur);
+        tb.pinned = !!at.pinned;
+        tb.title = at.title;
+        if (dStart !== 0 || dDur !== 0 || pinChanged) moved.add(tb.id);
       }
     });
     for (const at of afterToday) {
-      if (!beforeMap.has(at.id) && removedIds.indexOf(at.id) === -1 && !out.some((tb) => tb.id === at.id)) {
+      if (!beforeMap.has(at.id) && !removed.has(at.id) && !out.some((tb) => tb.id === at.id)) {
         const nb = Object.assign({}, at, {
           status: 'upcoming', doneAt: null, doneBy: null, latePending: false, gapClosed: false, pushedStart: false
         });
+        delete nb.origin; delete nb.inherited; delete nb.readOnly;
+        delete nb.anchorDate; delete nb.recurrence;
         out.push(nb);
       }
     }
     if (out.some((b) => b.start < 0)) return { ok: false, error: 'Template start before midnight', blocks: templateBlocks };
-    // If something moved later, settle to keep pins/barriers sane.
-    const beforeStr = JSON.stringify(getShared(out).map((b) => [b.id, b.start]));
     const settled = settlePush(out, moved);
     if (!settled.ok) return { ok: false, error: settled.error, blocks: templateBlocks };
     return { ok: true, blocks: out };
   }
 
+  /** Apply relative deltas from a today edit onto the day-specific event definitions of dateIso. */
+  function applyDeltasToDayEvents(weekdaysBlocks, dayEvents, dateIso, beforeToday, afterToday, removedIds = []) {
+    const appIds = new Set(eventsForDate(dayEvents || [], dateIso).map((d) => d.id));
+    const removed = new Set(removedIds);
+    const updated = clone(dayEvents || []).filter((d) => !(removed.has(d.id) && appIds.has(d.id)));
+    const beforeMap = new Map(beforeToday.map((b) => [b.id, b]));
+    const afterMap = new Map(afterToday.map((b) => [b.id, b]));
+    for (const d of updated) {
+      if (!appIds.has(d.id)) continue;
+      const bt = beforeMap.get(d.id), at = afterMap.get(d.id);
+      if (!bt || !at) continue;
+      const dStart = at.start - bt.start;
+      const dDur = at.duration - bt.duration;
+      if (dStart !== 0 || dDur !== 0 || !!bt.pinned !== !!at.pinned || bt.title !== at.title) {
+        d.start = Math.max(0, d.start + dStart);
+        d.duration = Math.max(5, d.duration + dDur);
+        d.pinned = !!at.pinned;
+        d.title = at.title;
+      }
+    }
+    for (const at of afterToday) {
+      if (!beforeMap.has(at.id) && at.origin === 'day' && !removed.has(at.id) && !updated.some((d) => d.id === at.id)) {
+        updated.push({
+          id: at.id, title: at.title, lane: at.lane, start: at.start, duration: at.duration,
+          pinned: !!at.pinned, anchorDate: dateIso, recurrence: at.recurrence ? clone(at.recurrence) : null
+        });
+      }
+    }
+    const resolved = resolveDayPlan(dateIso, weekdaysBlocks, updated);
+    if (!resolved.ok) return resolved;
+    return { ok: true, dayEvents: updated, blocks: resolved.blocks };
+  }
+
+  /** Family quick offset applied to the recurring sources of a date (Weekdays + day events). */
+  function applyQuickOffsetToRecurring(weekdaysBlocks, dayEvents, dateIso, delta) {
+    if (!delta) return { ok: false, error: 'No change' };
+    let newWeekdays = clone(weekdaysBlocks || []);
+    if (isWeekdayDate(dateIso)) {
+      const wr = applyQuickOffset(weekdaysBlocks, delta, { template: true });
+      if (!wr.ok) return wr;
+      newWeekdays = wr.blocks;
+    }
+    const updatedEvents = clone(dayEvents || []);
+    const applicable = eventsForDate(updatedEvents, dateIso).map(defToBlock);
+    if (applicable.length) {
+      const dr = applyQuickOffset(applicable, delta, { template: true });
+      if (!dr.ok) return dr;
+      applyDefPositionsFromBlocks(updatedEvents, dr.blocks);
+    }
+    const resolved = resolveDayPlan(dateIso, newWeekdays, updatedEvents);
+    if (!resolved.ok) return resolved;
+    return { ok: true, weekdaysBlocks: newWeekdays, dayEvents: updatedEvents, blocks: resolved.blocks };
+  }
+
   const Engine = {
-    DAY_START, DAY_END, LANES, WEEKDAYS, WEEKDAY_LABELS, LANE_LABELS, PEOPLE,
+    DAY_START, DAY_END, LANES, WEEKDAYS, WEEKDAY_LABELS, DAY_KEYS, DAY_LABELS, MONTH_LABELS,
+    DEMO_DATE, DEMO_DATE_LABEL, LANE_LABELS, PEOPLE,
     clone, uid, pad2, fmtTime, fmtRange, fmtDur, fmtDelta,
-    createSeedData, templateBlocksFor,
+    parseISODate, toISODate, addDays, daysBetween, dayKeyForDate, dayLabelForDate, isWeekdayDate,
+    weekdayOrdinal, dateLabel, shortDateLabel, nextDays, ordinalWord, ordinalListLabel,
+    normalizeRecurrence, occursOn, eventsForDate, recurrenceDescription,
+    createSeedData, weekdayBlocksFor,
+    weekdayBaseBlock, dayEventBlock,
+    resolveDayPlan, addDayEvent, updateDayEvent, applyDayFlowEdit, skipDayEvent,
+    applyDeltasToTemplate, applyDeltasToDayEvents, applyQuickOffsetToRecurring,
     getShared, getLaneOnly, normalizeBlocks, effectiveEnd, activeBlockIds, overdueBlockIds,
     validateSchedule, settlePush, diffBlocks,
     completeBlock, getLaneGap, getLateOverrun, getSharedPostGap, getSharedPreGap,
     closeLaneGap, pushLateOverrun, closeSharedGap, closeSharedDoneGap,
-    applyEdit, applySkip, applyAdd, applyFlowEdit, applyQuickOffset, applyDeltasToTemplate
+    applyEdit, applySkip, applyAdd, applyFlowEdit, applyQuickOffset
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = Engine;

@@ -19,24 +19,24 @@ Feature: Homeschool day plan and templates
     And the schedule is valid
 
   @SCHED-4
-  Scenario: Today edits stay out of the Wednesday template by default
+  Scenario: Today edits stay out of the Weekdays plan by default
     Given a fresh Wednesday school day starting at 8:45 AM
     When the parent drags Ed's Duolingo to 10:15 AM
     Then the operation succeeds
     And the schedule is valid
     And Ed's Duolingo starts at 10:15 AM
-    And Ed's Duolingo starts at 1:00 PM on the Wednesday template
+    And Ed's Duolingo starts at 1:00 PM on the Weekdays plan
 
   @SCHED-4 @EDIT-5
-  Scenario: A parent can carry a today change into the Wednesday template
+  Scenario: A parent can carry a today change into the Weekdays plan
     Given a fresh Wednesday school day starting at 8:45 AM
     When the parent drags Ed's Duolingo to 10:15 AM
-    And the parent later chooses also update the Wednesday template
+    And the parent later chooses also update the Weekdays plan
     Then the operation succeeds
-    And the Wednesday template is valid
-    And Ed's Duolingo starts at 10:15 AM on the Wednesday template
-    And Ed's Math starts at 10:45 AM on the Wednesday template
-    And Ed's Handwriting starts at 1:00 PM on the Wednesday template
+    And the Weekdays plan is valid
+    And Ed's Duolingo starts at 10:15 AM on the Weekdays plan
+    And Ed's Math starts at 10:45 AM on the Weekdays plan
+    And Ed's Handwriting starts at 1:00 PM on the Weekdays plan
     And the schedule is valid
 
   @SCHED-5 @EDIT-4

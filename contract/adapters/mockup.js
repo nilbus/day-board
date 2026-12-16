@@ -9,6 +9,7 @@
 
 const E = require('../../engine.js');
 const clone = (value) => JSON.parse(JSON.stringify(value));
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const LANE_FOR_OWNER = {
   locke: 'locke',
@@ -32,22 +33,29 @@ class MockupAdapter {
   /** A clean Wednesday with every block still upcoming. */
   freshWednesday(atMinutes = 8 * 60 + 45) {
     const seed = E.createSeedData();
-    this.templates = seed.templates;
-    this.today = clone(seed.templates.wednesday);
-    this.templateDay = 'wednesday';
+    this.todayDate = seed.todayDate;
+    this.templateDate = seed.todayDate;
+    this.weekdays = clone(seed.weekdaysBlocks);
+    this.dayEvents = clone(seed.dayEvents);
+    const resolved = E.resolveDayPlan(this.todayDate, this.weekdays, this.dayEvents);
+    this.today = resolved.ok ? resolved.blocks : clone(seed.weekdaysBlocks);
     this.now = atMinutes;
     this.lastEdit = null;
+    this.lastPreview = null;
     return this;
   }
 
   /** The prototype's in-progress demo day: Locke's Math and Play Outside done, Ed's Language Arts active at 9:52. */
   seedWednesday(atMinutes = 9 * 60 + 52) {
     const seed = E.createSeedData();
-    this.templates = seed.templates;
-    this.today = seed.todayBlocks;
-    this.templateDay = 'wednesday';
+    this.todayDate = seed.todayDate;
+    this.templateDate = seed.todayDate;
+    this.weekdays = clone(seed.weekdaysBlocks);
+    this.dayEvents = clone(seed.dayEvents);
+    this.today = clone(seed.todayBlocks);
     this.now = atMinutes;
     this.lastEdit = null;
+    this.lastPreview = null;
     return this;
   }
 
@@ -55,11 +63,36 @@ class MockupAdapter {
     this.now = atMinutes;
   }
 
+  setTemplateDate(dateIso) {
+    this.templateDate = dateIso;
+  }
+
+  dayTabs() {
+    return E.nextDays(this.todayDate, 7);
+  }
+
+  planResult(dateIso) {
+    return E.resolveDayPlan(dateIso, this.weekdays, this.dayEvents);
+  }
+
+  planBlocks(dateIso) {
+    const res = this.planResult(dateIso);
+    if (!res.ok) throw new Error(res.error);
+    return res.blocks;
+  }
+
   scopeBlocks(scope = 'today') {
     if (scope === 'today') return this.today;
-    if (scope === 'template') return this.templates[this.templateDay];
-    if (this.templates[scope]) return this.templates[scope];
+    if (scope === 'weekdays') return this.weekdays;
+    if (scope === 'day' || scope === 'template') return this.planBlocks(this.templateDate);
+    if (ISO_DATE.test(String(scope))) return this.planBlocks(scope);
     throw new Error(`Unknown scope "${scope}"`);
+  }
+
+  scopeDate(scope) {
+    if (scope === 'day' || scope === 'template') return this.templateDate;
+    if (ISO_DATE.test(String(scope))) return scope;
+    return null;
   }
 
   findBlock(owner, title, scope = 'today') {
@@ -69,13 +102,24 @@ class MockupAdapter {
     return block;
   }
 
+  findBlockOnDate(owner, title, dateIso) {
+    const lane = laneFor(owner);
+    const block = this.planBlocks(dateIso).find((b) => b.lane === lane && b.title === title);
+    if (!block) throw new Error(`No event "${title}" for ${owner} on ${dateIso}`);
+    return block;
+  }
+
   hasEvent(owner, title, scope = 'today') {
     const lane = laneFor(owner);
     return this.scopeBlocks(scope).some((b) => b.lane === lane && b.title === title);
   }
 
-  event(owner, title, scope = 'today') {
-    const b = this.findBlock(owner, title, scope);
+  hasEventOnDate(owner, title, dateIso) {
+    const lane = laneFor(owner);
+    return this.planBlocks(dateIso).some((b) => b.lane === lane && b.title === title);
+  }
+
+  blockView(b) {
     const earlyDone = b.status === 'done' && b.doneAt != null && !b.latePending && b.doneAt < b.start + b.duration;
     return {
       title: b.title,
@@ -87,7 +131,20 @@ class MockupAdapter {
       status: b.status,
       doneAt: b.doneAt,
       doneBy: b.doneBy,
+      origin: b.origin || null,
+      inherited: !!b.inherited,
+      readOnly: !!b.readOnly,
+      anchorDate: b.anchorDate || null,
+      recurrence: b.recurrence ? clone(b.recurrence) : null,
     };
+  }
+
+  event(owner, title, scope = 'today') {
+    return this.blockView(this.findBlock(owner, title, scope));
+  }
+
+  eventOnDate(owner, title, dateIso) {
+    return this.blockView(this.findBlockOnDate(owner, title, dateIso));
   }
 
   titlesFor(owner, scope = 'today') {
@@ -108,6 +165,12 @@ class MockupAdapter {
   }
 
   scheduleValid(scope = 'today') {
+    if (scope === 'today') return E.validateSchedule(this.today).ok;
+    if (scope === 'weekdays') return E.validateSchedule(this.weekdays).ok;
+    if (scope === 'day' || scope === 'template' || ISO_DATE.test(String(scope))) {
+      const res = this.planResult(this.scopeDate(scope));
+      return res.ok && E.validateSchedule(res.blocks).ok;
+    }
     return E.validateSchedule(this.scopeBlocks(scope)).ok;
   }
 
@@ -164,9 +227,18 @@ class MockupAdapter {
   }
 
   quickOffset(delta, { scope = 'today' } = {}) {
-    if (scope === 'template') {
-      const result = E.applyQuickOffset(this.scopeBlocks('template'), delta, { template: true });
-      if (result.ok) this.templates[this.templateDay] = result.blocks;
+    if (scope === 'weekdays') {
+      const result = E.applyQuickOffset(this.weekdays, delta, { template: true });
+      if (result.ok) this.weekdays = result.blocks;
+      return result;
+    }
+    if (scope === 'day' || scope === 'template' || ISO_DATE.test(String(scope))) {
+      const dateIso = this.scopeDate(scope) || this.templateDate;
+      const result = E.applyQuickOffsetToRecurring(this.weekdays, this.dayEvents, dateIso, delta);
+      if (result.ok) {
+        this.weekdays = result.weekdaysBlocks;
+        this.dayEvents = result.dayEvents;
+      }
       return result;
     }
     const result = E.applyQuickOffset(this.today, delta, { simNow: this.now });
@@ -174,35 +246,100 @@ class MockupAdapter {
     return result;
   }
 
-  flowDrag(owner, title, start, { scope = 'today', alsoUpdateTemplate = false } = {}) {
+  updateSourceFromLastEdit() {
+    if (!this.lastEdit || !this.lastEdit.before) return { ok: false, error: 'No today edit to carry over' };
+    const beforeBlock = this.lastEdit.id
+      ? this.lastEdit.before.find((b) => b.id === this.lastEdit.id)
+      : null;
+    if (beforeBlock && beforeBlock.origin === 'weekdays') {
+      const result = E.applyDeltasToTemplate(
+        this.weekdays,
+        this.lastEdit.before,
+        this.lastEdit.after,
+        this.lastEdit.removedIds
+      );
+      if (result.ok) this.weekdays = result.blocks;
+      return Object.assign({ source: 'weekdays' }, result);
+    }
+    const result = E.applyDeltasToDayEvents(
+      this.weekdays,
+      this.dayEvents,
+      this.todayDate,
+      this.lastEdit.before,
+      this.lastEdit.after,
+      this.lastEdit.removedIds
+    );
+    if (result.ok) this.dayEvents = result.dayEvents;
+    return Object.assign({ source: 'day' }, result);
+  }
+
+  // Compatibility alias for older step wording.
+  updateTemplateFromLastEdit() {
+    return this.updateSourceFromLastEdit();
+  }
+
+  flowDrag(owner, title, start, { scope = 'today', alsoUpdateTemplate = false, alsoUpdateSource = false } = {}) {
     const block = this.findBlock(owner, title, scope);
-    const before = clone(this.scopeBlocks(scope));
-    const opts = scope === 'template' ? { template: true } : { simNow: this.now };
-    const result = E.applyFlowEdit(this.scopeBlocks(scope), block.id, { start }, opts);
+    if (scope === 'weekdays') {
+      const result = E.applyFlowEdit(this.weekdays, block.id, { start }, { template: true });
+      if (result.ok) this.weekdays = result.blocks;
+      return result;
+    }
+    const dateIso = this.scopeDate(scope);
+    if (dateIso) {
+      if (block.readOnly) {
+        return { ok: false, error: 'Weekdays events are read-only on day plans — edit them in the Weekdays plan.' };
+      }
+      const result = E.applyDayFlowEdit(this.weekdays, this.dayEvents, dateIso, block.id, { start });
+      if (result.ok) this.dayEvents = result.dayEvents;
+      return result;
+    }
+    const before = clone(this.today);
+    const result = E.applyFlowEdit(this.today, block.id, { start }, { simNow: this.now });
     if (result.ok) {
-      if (scope === 'template') {
-        this.templates[this.templateDay] = result.blocks;
-      } else {
-        this.today = result.blocks;
-        this.lastEdit = { kind: 'flow', before, after: result.blocks, removedIds: [] };
-        if (alsoUpdateTemplate) {
-          const updated = E.applyDeltasToTemplate(this.templates[this.templateDay], before, result.blocks, []);
-          if (updated.ok) this.templates[this.templateDay] = updated.blocks;
-          result.templateUpdated = updated.ok;
-        }
+      this.today = result.blocks;
+      this.lastEdit = { kind: 'flow', id: block.id, before, after: result.blocks, removedIds: [] };
+      if (alsoUpdateTemplate || alsoUpdateSource) {
+        const updated = this.updateSourceFromLastEdit();
+        result.sourceUpdated = updated.ok;
+        result.templateUpdated = updated.ok;
       }
     }
     return result;
   }
 
+  previewFlowDragOnDate(owner, title, dateIso, start) {
+    const block = this.findBlockOnDate(owner, title, dateIso);
+    if (block.readOnly) return { ok: false, error: 'Weekdays events are read-only on day plans.' };
+    const result = E.applyDayFlowEdit(this.weekdays, this.dayEvents, dateIso, block.id, { start });
+    this.lastPreview = result;
+    return result;
+  }
+
+  previewEventOnDate(owner, title, dateIso) {
+    if (!this.lastPreview || !this.lastPreview.ok) throw new Error('No valid preview to inspect');
+    const lane = laneFor(owner);
+    const b = this.lastPreview.blocks.find((x) => x.lane === lane && x.title === title);
+    if (!b) throw new Error(`No event "${title}" for ${owner} in preview`);
+    return this.blockView(b);
+  }
+
   flowResize(owner, title, duration, { scope = 'today' } = {}) {
     const block = this.findBlock(owner, title, scope);
-    const opts = scope === 'template' ? { template: true } : { simNow: this.now };
-    const result = E.applyFlowEdit(this.scopeBlocks(scope), block.id, { duration }, opts);
-    if (result.ok) {
-      if (scope === 'template') this.templates[this.templateDay] = result.blocks;
-      else this.today = result.blocks;
+    if (scope === 'weekdays') {
+      const result = E.applyFlowEdit(this.weekdays, block.id, { duration }, { template: true });
+      if (result.ok) this.weekdays = result.blocks;
+      return result;
     }
+    const dateIso = this.scopeDate(scope);
+    if (dateIso) {
+      if (block.readOnly) return { ok: false, error: 'Weekdays events are read-only on day plans.' };
+      const result = E.applyDayFlowEdit(this.weekdays, this.dayEvents, dateIso, block.id, { duration });
+      if (result.ok) this.dayEvents = result.dayEvents;
+      return result;
+    }
+    const result = E.applyFlowEdit(this.today, block.id, { duration }, { simNow: this.now });
+    if (result.ok) this.today = result.blocks;
     return result;
   }
 
@@ -213,43 +350,76 @@ class MockupAdapter {
     return result;
   }
 
-  skip(owner, title, { keepGap = false } = {}) {
-    const block = this.findBlock(owner, title, 'today');
+  skip(owner, title, { keepGap = false, scope = 'today', date } = {}) {
+    const block = this.findBlock(owner, title, scope);
+    if (scope === 'weekdays') {
+      const result = E.applySkip(this.weekdays, block.id, { keepGap }, { template: true });
+      if (result.ok) this.weekdays = result.blocks;
+      return result;
+    }
+    const dateIso = date || this.scopeDate(scope);
+    if (dateIso) {
+      if (block.readOnly) return { ok: false, error: 'Weekdays events are read-only on day plans.' };
+      const result = E.skipDayEvent(this.weekdays, this.dayEvents, dateIso, block.id, { keepGap });
+      if (result.ok) this.dayEvents = result.dayEvents;
+      return result;
+    }
+    const before = clone(this.today);
     const result = E.applySkip(this.today, block.id, { keepGap }, { simNow: this.now });
-    if (result.ok) this.today = result.blocks;
+    if (result.ok) {
+      this.today = result.blocks;
+      this.lastEdit = { kind: 'skip', id: block.id, before, after: result.blocks, removedIds: [block.id] };
+    }
     return result;
   }
 
-  addBlock({ title, owner, start, duration }) {
+  addBlock({ title, owner, start, duration, pinned = false }) {
     const result = E.applyAdd(
       this.today,
-      { title, lane: laneFor(owner), start, duration },
+      { title, lane: laneFor(owner), start, duration, pinned },
       { simNow: this.now }
     );
     if (result.ok) this.today = result.blocks;
     return result;
   }
 
-  editBlock(owner, title, input, { scope = 'today' } = {}) {
-    const block = this.findBlock(owner, title, scope);
-    const opts = scope === 'template' ? { template: true } : { simNow: this.now };
-    const result = E.applyEdit(this.scopeBlocks(scope), block.id, input, opts);
-    if (result.ok) {
-      if (scope === 'template') this.templates[this.templateDay] = result.blocks;
-      else this.today = result.blocks;
-    }
+  addDayEvent({ date, title, owner, start, duration, pinned = false, recurrence = null }) {
+    const result = E.addDayEvent(this.weekdays, this.dayEvents, {
+      date,
+      title,
+      lane: laneFor(owner),
+      start,
+      duration,
+      pinned,
+      recurrence,
+    });
+    if (result.ok) this.dayEvents = result.dayEvents;
     return result;
   }
 
-  updateTemplateFromLastEdit() {
-    if (!this.lastEdit || !this.lastEdit.before) return { ok: false, error: 'No today edit to carry over' };
-    const result = E.applyDeltasToTemplate(
-      this.templates[this.templateDay],
-      this.lastEdit.before,
-      this.lastEdit.after,
-      this.lastEdit.removedIds
-    );
-    if (result.ok) this.templates[this.templateDay] = result.blocks;
+  rebuildToday() {
+    const res = this.planResult(this.todayDate);
+    if (!res.ok) return res;
+    this.today = clone(res.blocks);
+    return { ok: true, blocks: this.today };
+  }
+
+  editBlock(owner, title, input, { scope = 'today' } = {}) {
+    const block = this.findBlock(owner, title, scope);
+    if (scope === 'weekdays') {
+      const result = E.applyEdit(this.weekdays, block.id, input, { template: true });
+      if (result.ok) this.weekdays = result.blocks;
+      return result;
+    }
+    const dateIso = this.scopeDate(scope);
+    if (dateIso) {
+      if (block.readOnly) return { ok: false, error: 'Weekdays events are read-only on day plans.' };
+      const result = E.updateDayEvent(this.weekdays, this.dayEvents, dateIso, block.id, input);
+      if (result.ok) this.dayEvents = result.dayEvents;
+      return result;
+    }
+    const result = E.applyEdit(this.today, block.id, input, { simNow: this.now });
+    if (result.ok) this.today = result.blocks;
     return result;
   }
 }

@@ -33,10 +33,10 @@ Everything is shared between the fake iPad and fake iPhone in the same browser t
 
 ### Parent iPhone
 
-- **Today**: compact header; switch the iPad between Homeschool and Chores; quick-shift chips (−15, −10, −5, +5, +10, +15) with live preview, optional “Also update Wednesday template,” and Undo; **full-day drag-and-drop timeline** with side-by-side **Locke / Ed columns** and Everyone events spanning both. The hour gutter ticks in 15-minute steps and labels hours without AM/PM (9, 10, 11, 12, 1…); event cards show no times, just titles and pin/check icons.
+- **Today**: compact header; switch the iPad between Homeschool and Chores; quick-shift chips (−15, −10, −5, +5, +10, +15) with live preview, optional “Also update recurring plan,” and Undo; **full-day drag-and-drop timeline** with side-by-side **Locke / Ed columns** and Everyone events spanning both. The hour gutter ticks in 15-minute steps and labels hours without AM/PM (9, 10, 11, 12, 1…); event cards show no times, just titles and pin/check icons.
 - **Direct manipulation on the timeline**: press and hold a block (350 ms on touch, or drag with a mouse) to move it in snapped 15-minute start steps; a time bubble follows above the dragged card and the rest of the day previews live. Drag the bottom edge to resize in 15-minute steps (minimum 15 minutes); existing odd times stay as they are until touched. Pinned and completed blocks can’t be dragged or resized; the in-progress block can be resized but not moved. Invalid targets (pinned barriers, overlaps, past, end of day) turn the ghost red with a “can’t drop / can’t resize” label and a refusal toast. Valid drops commit with an Undo toast, update the iPad, and log a timing entry. Tap a block to open its editor. On touch, swiping before the long-press activates scrolls the day normally, and dragging near the top/bottom edge auto-scrolls.
-- **Block editor**: tap a block → edit title, pin/unpin, optional “Also update Wednesday template,” Apply, Skip (close gap or leave gap), and Reopen for completed blocks. Timing comes from the timeline drag/resize; the sheet shows a hint instead of start/duration steppers (those remain in **Add block**). Pinned blocks can be unpinned to make them movable; the in-progress block can only be resized.
-- **Template**: Mon–Fri weekday templates on the same drag-and-drop timeline, independent from today. Drag/resize/edit a template without changing today; “Also update … template” on a today edit applies the same change to future weeks.
+- **Block editor**: tap a block → edit title, pin/unpin, optional source-aware also-update choice on Today (Weekdays-inherited blocks show “Also update Weekdays”; day-specific blocks show “Also update Wednesday” and update that event/series where it lives), Apply, Skip (close gap or leave gap), and Reopen for completed blocks. Timing comes from the timeline drag/resize; the sheet shows a hint instead of start/duration steppers (those remain in **Add block**). Pinned blocks can be unpinned to make them movable; the in-progress block can only be resized.
+- **Template**: a shared **Weekdays** plan (Mon–Fri, edited once) followed by seven rolling day tabs starting from today (`Wed 16 … Tue 22`), including Saturday and Sunday. Weekday day tabs show inherited Weekdays blocks read-only (lock icon) and let day-specific events flow the inherited schedule around them with live preview; weekends inherit nothing from Weekdays and can hold their own events. Adding an event on a day tab has a **Recurring** checkbox: off creates a one-off on that date, on supports Weekly, Every N weeks, or Nth weekday (for example 1st & 3rd). Editing a day tab or the Weekdays plan never changes today.
 - **Chores**: add/edit/remove chores, assign to Anyone/Locke/Ed, Release claims, Undo Done (including Mom/Dad completions), Clear Done and Clear all (confirmation required). Done cards show who finished the chore, including Mom and Dad. No notifications for chores.
 - **Inbox**: plays feedback (real audio when captured; otherwise a simulated player), shows speaker, time, mode/active-block context, transcript, one-tap **Copy transcript** (with a selected-text fallback if the browser blocks clipboard access), status triage (New / Planned / Done / Dismissed), and Delete. Deleting feedback is undoable from the toast or the Activity log. Opening the Inbox marks notes read; new notes push only to “you”.
 - **More**: notification rules, 30-day activity log with Undo for today’s timing edits and deleted feedback, and demo notes/reset.
@@ -51,7 +51,8 @@ Everything is shared between the fake iPad and fake iPhone in the same browser t
 - Family quick-offset extends active blocks in both lanes and shifts all later flexible blocks and shared events; pins stay.
 - Late completion never auto-shifts; the ↓ button applies the delay.
 - Completing early creates a gap; closing it uses only the time remaining before the next block starts.
-- Template operations are isolated from today; “also update template” is explicit.
+- **Weekdays plan + day-specific events**: one reusable Mon–Fri plan holds the daily recurring blocks; every Mon–Fri day tab inherits those blocks read-only, while weekends inherit nothing from Weekdays. Each day plan resolves as Weekdays (Monday–Friday only) plus day-specific events matching that date, with inherited flexible blocks flowing around day-specific anchors using the same flow rules; inherited pins remain fixed barriers. Template/day edits are isolated from today; the also-update option on Today targets the edited block's origin (Weekdays events update every weekday; day events update their own event/series).
+- **Rolling seven days and recurrence**: the Template tab lists the Weekdays plan plus today and the next six dates starting from today, including weekends. Day-specific events are one-off by default; enabling Recurring supports weekly, every-N-weeks (N ≥ 2), and nth-weekday monthly rules (for example 1st & 3rd), anchored to the creation date.
 - **Phone drag/resize flow rules** (`applyFlowEdit`): pinned, completed, and in-progress blocks are barriers; dragging or resizing onto a barrier is refused (no-drop). Only the dragged/resized event can move an Everyone event: overlapped flexible Everyone events stack after it and cascade to other Everyone events they hit. Lane events pushed by that move or by the dragged event flow after Everyone events and fixed barriers without moving them. Dragging an Everyone event is collision-only — only events it actually overlaps move; later events with spare room stay put. Shrinking a lane event pulls following lane blocks up to the next barrier; shrinking an Everyone event pulls both lanes and the Everyone segment up to the next fixed barrier. All moves validate the final schedule and refuse pushes past 7:00 PM.
 
 Run engine tests:
@@ -66,7 +67,7 @@ node tests/engine.test.js
 - No backend, real sync, accounts, or APNs. Both device frames share one JS state; the demo clock advances starts/completions only while you press ±5m.
 - Transcripts are mocked; real on-device Speech and native audio capture are for the real apps. Audio captured in the mockup lives only in this tab and is discarded on refresh.
 - “30-day” activity is seeded sample history plus this session; no persistence across reloads.
-- Days are not editable in the future. Only today and the Mon–Fri template exist, matching the agreed scope. (Today follows Wednesday in this demo.)
+- The mockup is anchored to Wednesday, December 16, 2026. The Template tab exposes the Weekdays plan plus the rolling next seven dates (Dec 16–22) and seeds sample day-specific events: Thursday Co-op Day (weekly, flows the daily plan around it), Friday Park Day (every 2 weeks), Saturday Soccer Game (weekly) plus a one-off Birthday Party, Monday Library Trip (1st & 3rd Monday), and an open Sunday. Future-dated events beyond the visible seven-day window are supported by the engine/Contract but not reachable from the phone UI tabs until they enter the window.
 - The iPad-only view on a narrow phone screen is a compressed preview; use **Phone** on a phone for the realistic touch experience.
 
 ## Single App Mode vs Guided Access (deployment note)
@@ -94,10 +95,6 @@ currently executable vs declared, the multi-implementation tracking model (share
 adapter or native conformance report; obligation × implementation matrix), and the porting recipe. Published
 contract coverage is in [`CONTRACT_COVERAGE.md`](CONTRACT_COVERAGE.md).
 
-Local enforcement is installed with `bin/install-hooks`: the pre-commit hook runs the fast engine Contract gate,
-the commit-msg hook guards Contract/scenario changes behind explicit human approval, and pre-push runs the full
-Contract gate. See [`AGENTS.md`](AGENTS.md).
-
 ## Files
 
 - `index.html` — demo shell, device frames, guide modal
@@ -108,4 +105,3 @@ Contract gate. See [`AGENTS.md`](AGENTS.md).
 - `CONTRACT.md` — capability Contract (source of truth for requirements)
 - `contract/` — executable Gherkin features, step definitions, mockup capability adapter, runner
 - `CONTRACT_COVERAGE.md` — published contract coverage (generated by `node contract/run.js --write-coverage`)
-- `AGENTS.md` — agent working agreement and Contract approval rules

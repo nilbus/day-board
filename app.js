@@ -7,7 +7,8 @@
   const E = window.Engine;
   const { fmtTime, fmtDur, fmtDelta, clone, uid } = E;
   const LANE_NAMES = { locke: 'Locke', ed: 'Ed', shared: 'Family', family: 'Family', parent: 'Parent' };
-  const DEMO_DATE = 'Wednesday, December 16';
+  const DEMO_DATE = E.DEMO_DATE_LABEL;
+  const DEMO_DATE_ISO = E.DEMO_DATE;
   const DEMO_DATE_SHORT = 'Wed, Dec 16';
   const HOUR_H = 112;
   const PAD_TOP_TL = 18;
@@ -88,7 +89,22 @@
   function fmtElapsed(sec) { sec = Math.max(0, Math.floor(sec)); return `${Math.floor(sec / 60)}:${pad2(sec % 60)}`; }
   function durShort(m) { m = Math.max(0, Math.round(m)); if (m < 60) return `${m}m`; const h = Math.floor(m / 60), mm = m % 60; return mm ? `${h}h ${mm}m` : `${h}h`; }
   function ceil5(m) { return Math.ceil(m / 5) * 5; }
-  function weekdayLabel() { return E.WEEKDAY_LABELS[state.templateDay]; }
+  function todayDayName() { return E.dayLabelForDate(state.todayDate); }
+  function templateScope() { return state.templateView === 'weekdays' ? 'weekdays' : 'day'; }
+  function templateDayName() { return state.templateView === 'weekdays' ? 'Weekdays' : E.dayLabelForDate(state.templateDate); }
+  function currentDayPlan(dateIso) { return E.resolveDayPlan(dateIso, state.weekdaysBlocks, state.dayEvents); }
+  function dayPlanBlocks(dateIso) { const res = currentDayPlan(dateIso); return res.ok ? res.blocks : []; }
+  function scopeBlocksFor(scope, dateIso) {
+    if (scope === 'today') return state.todayBlocks;
+    if (scope === 'weekdays') return state.weekdaysBlocks;
+    return dayPlanBlocks(dateIso || state.templateDate);
+  }
+  function scopeOpts(scope) { return scope === 'today' ? { simNow: state.simNow } : { template: true }; }
+  function scopeLabelText(scope) {
+    if (scope === 'today') return 'today';
+    if (scope === 'weekdays') return 'Weekdays';
+    return `${E.dayLabelForDate(state.templateDate)} plan`;
+  }
   function ptlY(t) { return PT_PAD_TOP + ((t - TL_START) / 60) * PT_HOUR_H; }
   function ptlPxPerMin() { return PT_HOUR_H / 60; }
   function ptlTimeAtY(y) { return TL_START + ((y - PT_PAD_TOP) / PT_HOUR_H) * 60; }
@@ -96,7 +112,7 @@
   function clampNum(v, min, max) { return Math.max(min, Math.min(max, v)); }
   function hour12(t) { let h = Math.floor(t / 60) % 24; if (h > 12) h -= 12; if (h === 0) h = 12; return h; }
   function editorScopeBlocks(scope) {
-    return scope === 'today' ? state.todayBlocks : state.templates[state.templateDay];
+    return scopeBlocksFor(scope);
   }
   function avatar(person, size, extraClass = '') {
     const p = E.PEOPLE[person] || E.PEOPLE.family;
@@ -144,9 +160,10 @@
     const previousView = state?.view || defaultView();
     state = Object.assign(seed, {
       phoneTab: 'today',
-      templateDay: 'wednesday',
+      templateView: 'weekdays',
+      templateDate: seed.todayDate || DEMO_DATE_ISO,
       view: preserveView ? previousView : (state?.view || defaultView()),
-      quickShift: { delta: 0, alsoTemplate: false }
+      quickShift: { delta: 0, alsoRecurring: false }
     });
     timingUndo = [];
     activitySeq = 1;
@@ -1490,12 +1507,12 @@
       <div class="shift-preview">
         <div class="shift-preview-title">${ic('sparkles', 13)} Preview · ${qs.delta > 0 ? '+' : '−'}${Math.abs(qs.delta)} min ${qs.delta > 0 ? 'later' : 'earlier'} · ${count} change${count === 1 ? '' : 's'}</div>
         ${previewListHtml(res.changes, { max: 5 })}
-        <label class="check-row"><input type="checkbox" id="alsoTemplateChk" ${qs.alsoTemplate ? 'checked' : ''}><span class="check-box">${ic('check', 13, 3)}</span><span>Also update ${weekdayLabel()} template</span></label>
+        <label class="check-row"><input type="checkbox" id="alsoRecurringChk" ${qs.alsoRecurring ? 'checked' : ''}><span class="check-box">${ic('check', 13, 3)}</span><span>Also update recurring plan</span></label>
         <div class="shift-actions">
           <button type="button" class="btn btn-ghost" data-phone-action="shift-cancel">Cancel</button>
           <button type="button" class="btn btn-primary" data-phone-action="shift-apply">Apply shift ${qs.delta > 0 ? '+' : '−'}${Math.abs(qs.delta)}m</button>
         </div>
-        <div class="shift-note">Pins stay fixed. If a flexible block hits a pin, it jumps after it. ${qs.alsoTemplate ? `<strong>${weekdayLabel()} template will get the same shift.</strong>` : `Only today changes.`}</div>
+        <div class="shift-note">Pins stay fixed. If a flexible block hits a pin, it jumps after it. ${qs.alsoRecurring ? `<strong>Weekdays${E.isWeekdayDate(state.todayDate) ? ` and ${todayDayName()} events` : ''} get the same shift.</strong>` : `Only today changes.`}</div>
       </div>`;
   }
 
@@ -1506,7 +1523,7 @@
   }
 
   function phoneTimelineBlocks(scope) {
-    const raw = scope === 'today' ? state.todayBlocks : state.templates[state.templateDay];
+    const raw = scopeBlocksFor(scope);
     return E.normalizeBlocks(raw, scope === 'today' ? Infinity : null);
   }
 
@@ -1515,27 +1532,32 @@
     const height = Math.max((b.duration / 60) * PT_HOUR_H - 2, 21);
     const active = ptActive(b, scope);
     const done = b.status === 'done';
-    const canDrag = !b.pinned && !done && !(scope === 'today' && active);
-    const canResize = !b.pinned && !done;
+    const readOnly = scope === 'day' && !!b.readOnly;
+    const canDrag = !readOnly && !b.pinned && !done && !(scope === 'today' && active);
+    const canResize = !readOnly && !b.pinned && !done;
     const laneClass = b.lane === 'shared' ? 'shared' : b.lane;
     const short = b.duration <= 20;
     const tiny = b.duration <= 15;
-    const icon = b.pinned
-      ? `<span class="ptl-pin" aria-hidden="true">${ic('pin', 9, 2.5)}</span>`
-      : done
-        ? `<span class="ptl-pin ptl-done-ic" aria-hidden="true">${ic('check', 10, 3)}</span>`
-        : '';
+    const icon = readOnly
+      ? `<span class="ptl-pin ptl-inherited-ic" aria-hidden="true">${ic('lock', 9, 2.5)}</span>`
+      : b.pinned
+        ? `<span class="ptl-pin" aria-hidden="true">${ic('pin', 9, 2.5)}</span>`
+        : done
+          ? `<span class="ptl-pin ptl-done-ic" aria-hidden="true">${ic('check', 10, 3)}</span>`
+          : '';
     const classes = ['ptl-card', laneClass];
     if (short) classes.push('short');
     if (tiny) classes.push('tiny');
     if (b.pinned) classes.push('is-pinned');
     if (done) classes.push('is-done');
     if (active) classes.push('is-active');
+    if (readOnly) classes.push('is-inherited');
     if (icon) classes.push('has-icon');
     return `<div class="${classes.join(' ')}" style="top:${top.toFixed(1)}px;height:${height.toFixed(1)}px"
       data-ptl-id="${b.id}" data-ptl-scope="${scope}" data-ptl-lane="${laneClass}"
+      data-ptl-readonly="${readOnly ? '1' : '0'}"
       data-ptl-drag="${canDrag ? '1' : '0'}" data-ptl-pinned="${b.pinned ? '1' : '0'}" data-ptl-done="${done ? '1' : '0'}"
-      role="button" tabindex="0" aria-label="${esc(b.title)}${b.pinned ? ', fixed' : ''}${done ? ', completed' : ''}${active ? ', in progress' : ''}">
+      role="button" tabindex="0" aria-label="${esc(b.title)}${b.pinned ? ', fixed' : ''}${done ? ', completed' : ''}${active ? ', in progress' : ''}${readOnly ? ', from Weekdays, read-only' : ''}">
       <span class="ptl-title">${esc(b.title)}</span>
       ${icon}
       ${canResize ? `<span class="ptl-resize" data-ptl-resize="1" aria-hidden="true"><i></i></span>` : ''}
@@ -1637,47 +1659,78 @@
     state.todayBlocks = res.blocks;
     let tplNote = '';
     let tplOk = true;
-    if (qs.alsoTemplate) {
-      const tr = E.applyQuickOffset(state.templates[state.templateDay], qs.delta, { template: true });
-      if (tr.ok) { state.templates[state.templateDay] = tr.blocks; tplNote = ` · ${weekdayLabel()} template updated`; }
-      else { tplOk = false; showPhoneToast(`Today shifted; template not updated: ${tr.error}`); }
+    if (qs.alsoRecurring) {
+      const tr = E.applyQuickOffsetToRecurring(state.weekdaysBlocks, state.dayEvents, state.todayDate, qs.delta);
+      if (tr.ok) {
+        state.weekdaysBlocks = tr.weekdaysBlocks;
+        state.dayEvents = tr.dayEvents;
+        tplNote = ' · recurring plan updated';
+      } else {
+        tplOk = false;
+        showPhoneToast(`Today shifted; recurring plan not updated: ${tr.error}`);
+      }
     }
     const undoId = pushTimingEntry({
-      source: 'phone', kind: 'offset', undoable: !(qs.alsoTemplate && tplOk),
+      source: 'phone', kind: 'offset', undoable: !(qs.alsoRecurring && tplOk),
       label: `Shifted the day ${dirWord} by ${amount} min${tplNote}`,
       detail: 'Family-wide quick shift · pins stayed fixed', snapshot: before
     });
-    logActivity({ actor: 'Parent', kind: 'shift', text: `Shifted the day ${dirWord} by ${amount} min${tplNote}`, undoId: (qs.alsoTemplate && tplOk) ? null : undoId });
-    state.quickShift = { delta: 0, alsoTemplate: false };
+    logActivity({ actor: 'Parent', kind: 'shift', text: `Shifted the day ${dirWord} by ${amount} min${tplNote}`, undoId: (qs.alsoRecurring && tplOk) ? null : undoId });
+    state.quickShift = { delta: 0, alsoRecurring: false };
     refreshPhone({ keepScroll: true });
     renderIpad({ followNow: false });
-    if (!qs.alsoTemplate || !tplOk) {
+    if (!qs.alsoRecurring || !tplOk) {
       showPhoneToast(`Day shifted ${dirWord} ${amount} min`, { actionLabel: 'Undo', onAction: () => undoTiming(undoId, { device: 'phone' }) });
     } else {
-      showPhoneToast(`Day shifted ${dirWord} ${amount} min · template updated`);
+      showPhoneToast(`Day shifted ${dirWord} ${amount} min · recurring plan updated`);
     }
   }
 
   /* ---------- Phone — Template ---------- */
 
   function renderPhoneTemplate() {
+    const isWeekdays = state.templateView === 'weekdays';
+    const scope = templateScope();
+    const dayTabs = E.nextDays(state.todayDate, 7);
+    const plan = isWeekdays ? null : currentDayPlan(state.templateDate);
+    const dayName = isWeekdays ? 'Weekdays' : E.dayLabelForDate(state.templateDate);
+    const dateText = isWeekdays ? 'Mon–Fri' : `${E.shortDateLabel(state.templateDate)}${state.templateDate === state.todayDate ? ' · today' : ''}`;
+    const headTitle = isWeekdays ? 'Weekdays plan' : `${dayName} · ${dateText}`;
+    let note;
+    let hint;
+    if (isWeekdays) {
+      note = 'Repeats every weekday (Mon–Fri). Day tabs inherit these events read-only, and flow them around day-specific events. Editing here never changes today’s plan.';
+      hint = 'Hold & drag to move · drag the bottom edge to resize · tap to edit. Changes apply to every weekday.';
+    } else if (!E.isWeekdayDate(state.templateDate)) {
+      note = 'Weekends don’t inherit Weekdays blocks. Add events that repeat weekly or happen once — or leave the weekend open. Editing here never changes today’s plan.';
+      hint = 'Hold & drag to move · drag the bottom edge to resize · tap to edit. Only this date’s events change.';
+    } else {
+      note = `Inherited Weekdays blocks are read-only (marked with a lock) and reorganize around ${dayName} events. Editing here never changes today’s plan.`;
+      hint = 'Hold & drag to move a day event · drag its bottom edge to resize · tap to edit. Inherited Weekdays events are edited in Weekdays.';
+    }
     return `
       <header class="p-header compact">
         <div class="p-title-wrap">
-          <div class="p-kicker">Reusable weekday plan</div>
+          <div class="p-kicker">Recurring plan · next 7 days</div>
           <h1 class="p-title">Template</h1>
         </div>
       </header>
-      <div class="seg compact" role="group" aria-label="Weekday template">
-        ${E.WEEKDAYS.map((d) => `<button type="button" class="${state.templateDay === d ? 'active' : ''}" data-phone-action="set-template-day" data-day="${d}">${E.WEEKDAY_LABELS[d].slice(0, 3)}</button>`).join('')}
+      <div class="seg compact tpl-day-seg" role="group" aria-label="Recurring plan tabs">
+        <button type="button" class="${isWeekdays ? 'active' : ''}" data-phone-action="set-template-view" data-view="weekdays">Weekdays</button>
+        ${dayTabs.map((iso) => {
+          const active = !isWeekdays && state.templateDate === iso;
+          const label = E.shortDateLabel(iso);
+          const isToday = iso === state.todayDate;
+          return `<button type="button" class="${active ? 'active' : ''} ${isToday ? 'is-today' : ''}" data-phone-action="set-template-view" data-view="day" data-date="${iso}" aria-label="${esc(E.dateLabel(iso))}${isToday ? ' (today’s date)' : ''}">${esc(label)}${isToday ? '<span class="tpl-today-dot" aria-hidden="true"></span>' : ''}</button>`;
+        }).join('')}
       </div>
-      <p class="ptl-template-note">Future ${weekdayLabel()}s follow this. Editing here never changes today’s plan.</p>
+      <p class="ptl-template-note">${note}</p>
       <div class="p-section-head ptl-section-head">
-        <h3>${weekdayLabel()}’s plan</h3>
+        <h3>${esc(headTitle)}</h3>
         <button type="button" class="link-btn" data-phone-action="add-template-block">${ic('plus', 13, 2.5)} Add</button>
       </div>
-      ${phoneTimelineHtml('template')}
-      <p class="ptl-hint">Hold &amp; drag to move in 15-min steps · drag the bottom edge to resize · tap to edit. Only the ${weekdayLabel()} template changes.</p>`;
+      ${!isWeekdays && plan && !plan.ok ? `<div class="preview-box error">${ic('alert', 13)} ${esc(plan.error)}</div>` : phoneTimelineHtml(scope)}
+      <p class="ptl-hint">${hint}</p>`;
   }
 
   /* ---------- Phone — Chores ---------- */
@@ -1976,16 +2029,49 @@
     return startFloor;
   }
 
+  function recurrenceFromDraft(d) {
+    if (!d.recurrenceEnabled) return null;
+    if (d.recurrenceType === 'weekly') return { type: 'weekly', interval: 1 };
+    if (d.recurrenceType === 'everyN') {
+      return { type: 'weekly', interval: Math.max(2, Math.min(12, Math.round(Number(d.recurrenceInterval) || 2))) };
+    }
+    return { type: 'nth', ordinals: (d.recurrenceOrdinals || []).slice().sort((a, b) => a - b) };
+  }
+
+  function recurrenceDraftFrom(def, dateIso) {
+    const r = def && def.recurrence;
+    const fallbackOrd = E.weekdayOrdinal(dateIso);
+    if (!r) {
+      return { recurrenceEnabled: false, recurrenceType: 'weekly', recurrenceInterval: 2, recurrenceOrdinals: [fallbackOrd] };
+    }
+    if (r.type === 'nth') {
+      return {
+        recurrenceEnabled: true, recurrenceType: 'nth', recurrenceInterval: 2,
+        recurrenceOrdinals: (r.ordinals && r.ordinals.length ? r.ordinals : [fallbackOrd]).slice()
+      };
+    }
+    const interval = r.interval || 1;
+    return {
+      recurrenceEnabled: true, recurrenceType: interval > 1 ? 'everyN' : 'weekly',
+      recurrenceInterval: Math.max(2, interval), recurrenceOrdinals: [fallbackOrd]
+    };
+  }
+
   function openBlockEditor(scope, id) {
     const blocks = editorScopeBlocks(scope);
     const b = blocks.find((x) => x.id === id);
     if (!b) return;
+    if (scope === 'day' && b.readOnly) {
+      showPhoneToast('Daily event from Weekdays — edit it in the Weekdays tab');
+      return;
+    }
+    const dateIso = scope === 'day' ? state.templateDate : state.todayDate;
     phoneModal = {
       type: 'blockEdit', scope, id,
-      draft: {
+      draft: Object.assign({
         title: b.title, lane: b.lane, start: b.start, duration: b.duration,
-        pinned: !!b.pinned, alsoTemplate: false, wasDone: b.status === 'done'
-      }
+        pinned: !!b.pinned, alsoRecurring: false, wasDone: b.status === 'done'
+      }, recurrenceDraftFrom(b, dateIso))
     };
     renderPhoneOverlay();
   }
@@ -1993,23 +2079,40 @@
   function openAddBlock(scope) {
     const blocks = editorScopeBlocks(scope);
     const lane = 'locke';
-    const start = findFreeSlot(blocks, lane, 30, 0, scope === 'template');
+    const start = findFreeSlot(blocks, lane, 30, 0, scope !== 'today');
+    const dateIso = scope === 'day' ? state.templateDate : state.todayDate;
     phoneModal = {
       type: 'blockAdd', scope,
-      draft: { id: uid('b'), title: '', lane, start, duration: 30, pinned: false, alsoTemplate: false }
+      draft: Object.assign({
+        id: uid('b'), title: '', lane, start, duration: 30, pinned: false, alsoRecurring: false
+      }, recurrenceDraftFrom(null, dateIso))
     };
     renderPhoneOverlay();
   }
 
   function editorInput(scope) {
     const d = phoneModal.draft;
-    return { title: d.title, lane: d.lane, start: d.start, duration: d.duration, pinned: !!d.pinned, id: d.id };
+    const input = { title: d.title, lane: d.lane, start: d.start, duration: d.duration, pinned: !!d.pinned, id: d.id };
+    if (scope === 'day') input.recurrence = recurrenceFromDraft(d);
+    return input;
   }
 
   function computeEditorPreview() {
     if (!phoneModal || (phoneModal.type !== 'blockEdit' && phoneModal.type !== 'blockAdd')) return null;
     const { scope, draft, type } = phoneModal;
-    const opt = scope === 'template' ? { template: true } : { simNow: state.simNow };
+    if (scope === 'day') {
+      const dateIso = state.templateDate;
+      if (type === 'blockEdit') {
+        return E.updateDayEvent(state.weekdaysBlocks, state.dayEvents, dateIso, phoneModal.id, {
+          title: draft.title, pinned: !!draft.pinned, recurrence: recurrenceFromDraft(draft)
+        });
+      }
+      return E.addDayEvent(state.weekdaysBlocks, state.dayEvents, {
+        id: draft.id, date: dateIso, title: draft.title, lane: draft.lane, start: draft.start,
+        duration: draft.duration, pinned: !!draft.pinned, recurrence: recurrenceFromDraft(draft)
+      });
+    }
+    const opt = scope === 'today' ? { simNow: state.simNow } : { template: true };
     const blocks = editorScopeBlocks(scope);
     if (type === 'blockEdit') {
       const raw = blocks.find((b) => b.id === phoneModal.id);
@@ -2019,6 +2122,12 @@
     return E.applyAdd(blocks, editorInput(scope), opt);
   }
 
+  function editorCanApply(preview, isAdd) {
+    if (!preview || !preview.ok) return false;
+    if (isAdd) return true;
+    return !!preview.changed || !!(preview.changes && preview.changes.length);
+  }
+
   function editorPreviewHtml(preview, isAdd) {
     if (!preview) return '';
     if (!preview.ok) return `<div class="preview-box error">${ic('alert', 13)} ${esc(preview.error)}</div>`;
@@ -2026,7 +2135,7 @@
     const changes = preview.changes || [];
     let html = `<div class="preview-head">${ic('sparkles', 13)} Live preview <span class="spacer"></span><span class="muted" style="font-weight:600;text-transform:none;letter-spacing:0">${changes.length} change${changes.length === 1 ? '' : 's'}</span></div>`;
     if (!changes.length) {
-      html += `<div class="preview-empty">Make a change to see what moves. Nothing else shifts by surprise.</div>`;
+      html += `<div class="preview-empty">${preview.changed ? 'Saved — no block positions change on this date.' : 'Make a change to see what moves. Nothing else shifts by surprise.'}</div>`;
     } else {
       html += previewListHtml(changes, { max: 7 });
     }
@@ -2048,18 +2157,56 @@
     if (m.type === 'blockEdit' || m.type === 'blockAdd') {
       const scope = m.scope;
       const isAdd = m.type === 'blockAdd';
+      const isToday = scope === 'today';
+      const isWeekdays = scope === 'weekdays';
+      const isDay = scope === 'day';
       const blocks = editorScopeBlocks(scope);
       const raw = isAdd ? null : blocks.find((b) => b.id === m.id);
       const draft = m.draft;
-      const dayName = scope === 'template' ? weekdayLabel() : E.WEEKDAY_LABELS[state.templateDay];
-      const tplName = E.WEEKDAY_LABELS[state.templateDay];
       const done = !!(raw && raw.status === 'done');
       const preview = computeEditorPreview();
-      const minStart = scope === 'today' ? ceil5(state.simNow) : 6 * 60;
+      const minStart = isToday ? ceil5(state.simNow) : 6 * 60;
       const maxStart = 21 * 60;
-      const activeLocked = !isAdd && scope === 'today' && raw && raw.status !== 'done' && raw.start <= state.simNow;
       const laneOptions = [['locke', 'Locke'], ['ed', 'Ed'], ['shared', 'Everyone']];
-      const scopeLabel = scope === 'today' ? 'today' : `${weekdayLabel()} template`;
+      const todayName = todayDayName();
+      const dayName = isDay ? E.dayLabelForDate(state.templateDate) : todayName;
+      const dateText = isDay ? E.dateLabel(state.templateDate) : DEMO_DATE;
+      const recurRule = recurrenceFromDraft(draft);
+      const recurText = isDay ? E.recurrenceDescription(recurRule, state.templateDate) : '';
+      let scopeLabel;
+      let applyDest;
+      let subText;
+      let alsoLabel = '';
+      let alsoDesc = '';
+      if (isToday) {
+        const isWeekdayToday = E.isWeekdayDate(state.todayDate);
+        if (isAdd) {
+          alsoLabel = isWeekdayToday ? 'Also add to Weekdays' : `Also repeat every ${todayName}`;
+          alsoDesc = isWeekdayToday
+            ? 'Adds this block to the recurring Weekdays plan (Mon–Fri).'
+            : `Also saves it as a weekly ${todayName} event.`;
+        } else if (raw && raw.origin === 'weekdays') {
+          alsoLabel = 'Also update Weekdays';
+          alsoDesc = 'Applies this same change to every weekday.';
+        } else {
+          alsoLabel = `Also update ${todayName}`;
+          alsoDesc = `Applies this same change to this ${todayName} event — Weekdays is not changed.`;
+        }
+        applyDest = 'today';
+        scopeLabel = 'today';
+        const sourceText = isAdd
+          ? (isWeekdayToday ? 'Weekdays' : `${todayName} events`)
+          : (raw && raw.origin === 'weekdays' ? 'Weekdays' : `${todayName} events`);
+        subText = `Changes stay on today${draft.alsoRecurring ? ` and also update ${sourceText}` : ` unless you tick “${alsoLabel}”`}.`;
+      } else if (isWeekdays) {
+        applyDest = 'Weekdays';
+        scopeLabel = 'the Weekdays plan';
+        subText = 'Repeats every weekday (Mon–Fri). Editing here never changes today’s plan.';
+      } else {
+        applyDest = `${dayName} plan`;
+        scopeLabel = `the ${dayName} plan`;
+        subText = `${dateText}${state.templateDate === state.todayDate ? ' (today’s date; edits here never change today’s plan)' : ''} · ${draft.recurrenceEnabled ? `recurring: ${recurText}` : 'one-off on this date'}.`;
+      }
 
       let body = '';
       if (done) {
@@ -2116,18 +2263,50 @@
               <span class="toggle-copy"><strong>Fixed time</strong><span>Stays at this clock time when schedules shift. Other blocks jump around it.</span></span>
             </label>
           </div>
-          ${scope === 'today' ? `
+          ${isDay ? `
           <div class="field">
             <label class="toggle-row">
-              <input type="checkbox" data-editor-check="alsoTemplate" ${draft.alsoTemplate ? 'checked' : ''}>
+              <input type="checkbox" data-editor-check="recurrenceEnabled" ${draft.recurrenceEnabled ? 'checked' : ''}>
               <span class="toggle-pill"></span>
-              <span class="toggle-copy"><strong>Also update ${tplName} template</strong><span>Apply this same ${isAdd ? 'new block' : 'change'} to future ${tplName}s.</span></span>
+              <span class="toggle-copy"><strong>Recurring</strong><span>${draft.recurrenceEnabled ? `${esc(recurText)}` : `Off — happens once on ${esc(E.shortDateLabel(state.templateDate))}`}</span></span>
+            </label>
+          </div>
+          ${draft.recurrenceEnabled ? `
+          <div class="field recur-field">
+            <span class="field-label">Repeat pattern</span>
+            <div class="seg compact recur-type-seg" role="group" aria-label="Recurrence pattern">
+              <button type="button" class="${draft.recurrenceType === 'weekly' ? 'active' : ''}" data-overlay-action="editor-recur-type" data-type="weekly">Weekly</button>
+              <button type="button" class="${draft.recurrenceType === 'everyN' ? 'active' : ''}" data-overlay-action="editor-recur-type" data-type="everyN">Every N weeks</button>
+              <button type="button" class="${draft.recurrenceType === 'nth' ? 'active' : ''}" data-overlay-action="editor-recur-type" data-type="nth">Nth weekday</button>
+            </div>
+            ${draft.recurrenceType === 'everyN' ? `
+            <div class="stepper-row" style="margin-top:8px">
+              <button type="button" class="step-btn" data-overlay-action="editor-recur-interval" data-delta="-1" ${draft.recurrenceInterval <= 2 ? 'disabled' : ''} aria-label="One week fewer">−</button>
+              <div class="stepper-value">Every ${draft.recurrenceInterval} weeks</div>
+              <button type="button" class="step-btn" data-overlay-action="editor-recur-interval" data-delta="1" ${draft.recurrenceInterval >= 12 ? 'disabled' : ''} aria-label="One week more">+</button>
+            </div>
+            <div class="stepper-note">Repeats every ${draft.recurrenceInterval} weeks on ${esc(dayName)}.</div>` : ''}
+            ${draft.recurrenceType === 'nth' ? `
+            <div class="ord-chips" style="margin-top:8px">
+              ${[1, 2, 3, 4, 5].map((n) => {
+                const on = (draft.recurrenceOrdinals || []).includes(n);
+                return `<button type="button" class="ord-chip ${on ? 'active' : ''}" data-overlay-action="editor-recur-ordinal" data-n="${n}" aria-pressed="${on}">${E.ordinalWord(n)}</button>`;
+              }).join('')}
+            </div>
+            <div class="stepper-note">${esc(recurText || 'Pick at least one weekday occurrence')}</div>` : ''}
+          </div>` : ''}` : ''}
+          ${isToday ? `
+          <div class="field">
+            <label class="toggle-row">
+              <input type="checkbox" data-editor-check="alsoRecurring" ${draft.alsoRecurring ? 'checked' : ''}>
+              <span class="toggle-pill"></span>
+              <span class="toggle-copy"><strong>${esc(alsoLabel)}</strong><span>${esc(alsoDesc)}</span></span>
             </label>
           </div>` : ''}
           <div class="preview-box" id="editorPreviewWrap">${editorPreviewHtml(preview, isAdd)}</div>
           <div class="sheet-footer">
             <button type="button" class="btn btn-ghost btn-secondary" data-overlay-action="close">Cancel</button>
-            <button type="button" class="btn btn-primary" id="editorApplyBtn" data-overlay-action="editor-apply" ${(!preview || !preview.ok || (!isAdd && preview.changes && preview.changes.length === 0)) ? 'disabled' : ''}>${isAdd ? `Add to ${scope === 'today' ? 'today' : tplName + ' template'}` : `Apply to ${scope === 'today' ? 'today' : tplName + ' template'}`}</button>
+            <button type="button" class="btn btn-primary" id="editorApplyBtn" data-overlay-action="editor-apply" ${!editorCanApply(preview, isAdd) ? 'disabled' : ''}>${isAdd ? 'Add' : 'Apply'} to ${esc(applyDest)}</button>
           </div>
           ${!isAdd ? `
           <details class="skip-details">
@@ -2136,7 +2315,7 @@
               <button type="button" class="btn btn-ghost" data-overlay-action="editor-skip" data-keep-gap="0">Skip & close gap</button>
               <button type="button" class="btn btn-ghost" data-overlay-action="editor-skip" data-keep-gap="1">Skip & leave gap</button>
             </div>
-            <p class="stepper-note">Skipping removes the block${isAdd ? '' : ` from ${scopeLabel}`}. Close gap pulls the following segment up to the next pin/shared event (shared events need their own ↑); leave gap keeps every clock time as it was.</p>
+            <p class="stepper-note">Skipping removes the block${isAdd ? '' : ` from ${scopeLabel}`}.${isDay ? ' Removing a recurring event removes that series from its day plan.' : ''} Close gap pulls the following segment up to the next pin/shared event (shared events need their own ↑); leave gap keeps every clock time as it was.</p>
           </details>` : ''}`;
       }
 
@@ -2147,7 +2326,7 @@
             <div class="sheet-head">
               <div style="flex:1;min-width:0">
                 <h2>${done ? `“${esc(raw.title)}” is done` : isAdd ? 'Add a block' : `Edit “${esc(raw ? raw.title : draft.title)}”`}</h2>
-                <p class="modal-sub">${scope === 'today' ? `Changes stay on today${draft.alsoTemplate ? ` and future ${tplName}s` : ` unless you tick “also update ${tplName} template”`}.` : `Future ${dayName}s follow this template. Today is not changed.`}</p>
+                <p class="modal-sub">${subText}</p>
               </div>
               <button type="button" class="icon-btn" data-overlay-action="close" aria-label="Close">${ic('x', 16)}</button>
             </div>
@@ -2251,10 +2430,7 @@
     const preview = computeEditorPreview();
     const isAdd = phoneModal.type === 'blockAdd';
     wrap.innerHTML = editorPreviewHtml(preview, isAdd);
-    if (applyBtn) {
-      const disabled = !preview || !preview.ok || (!isAdd && preview.changes && preview.changes.length === 0);
-      applyBtn.disabled = disabled;
-    }
+    if (applyBtn) applyBtn.disabled = !editorCanApply(preview, isAdd);
   }
 
   /* ---------------------------------------------------------------------- */
@@ -2266,49 +2442,79 @@
     const m = phoneModal;
     if (!m) return;
     const { scope, draft, type } = m;
+    const isAdd = type === 'blockAdd';
     if (!draft.title || !String(draft.title).trim()) { showPhoneToast('Give the block a name first'); return; }
     const blocks = editorScopeBlocks(scope);
-    const opt = scope === 'template' ? { template: true } : { simNow: state.simNow };
     const input = editorInput(scope);
     let res;
-    if (type === 'blockEdit') res = E.applyEdit(blocks, m.id, input, opt);
-    else res = E.applyAdd(blocks, input, opt);
+    if (scope === 'day') {
+      res = computeEditorPreview();
+    } else {
+      const opt = scope === 'today' ? { simNow: state.simNow } : { template: true };
+      res = isAdd ? E.applyAdd(blocks, input, opt) : E.applyEdit(blocks, m.id, input, opt);
+    }
     if (!res || !res.ok) { showPhoneToast((res && res.error) || 'Could not apply that'); return; }
 
-    const isAdd = type === 'blockAdd';
-    const tplName = E.WEEKDAY_LABELS[state.templateDay];
-    const before = clone(state.todayBlocks);
+    const todayName = todayDayName();
     const wasCaption = isAdd ? input.title.trim() : (blocks.find((b) => b.id === m.id)?.title || draft.title);
-    let tplNote = '';
-    let tplOk = true;
-
     if (scope === 'today') {
+      const before = clone(state.todayBlocks);
       state.todayBlocks = res.blocks;
-      let undoId = null;
-      if (draft.alsoTemplate) {
-        const tplBlocks = state.templates[state.templateDay];
-        const tr = isAdd ? E.applyAdd(tplBlocks, input, { template: true }) : E.applyEdit(tplBlocks, m.id, input, { template: true });
-        if (tr && tr.ok) { state.templates[state.templateDay] = tr.blocks; tplNote = ` · ${tplName} template updated`; }
-        else { tplOk = false; tplNote = ` · template not updated: ${(tr && tr.error) || 'conflict'}`; }
+      let note = '';
+      let sourceOk = true;
+      if (draft.alsoRecurring) {
+        const rawBefore = isAdd ? null : before.find((b) => b.id === m.id);
+        if (isAdd) {
+          if (E.isWeekdayDate(state.todayDate)) {
+            const tr = E.applyAdd(state.weekdaysBlocks, input, { template: true });
+            if (tr && tr.ok) { state.weekdaysBlocks = tr.blocks; note = ' · Weekdays updated'; }
+            else { sourceOk = false; note = ` · Weekdays not updated: ${(tr && tr.error) || 'conflict'}`; }
+          } else {
+            const tr = E.addDayEvent(state.weekdaysBlocks, state.dayEvents, {
+              date: state.todayDate, title: input.title, lane: input.lane, start: input.start,
+              duration: input.duration, pinned: input.pinned, recurrence: { type: 'weekly', interval: 1 }
+            });
+            if (tr && tr.ok) { state.dayEvents = tr.dayEvents; note = ` · repeats every ${todayName}`; }
+            else { sourceOk = false; note = ` · recurrence not saved: ${(tr && tr.error) || 'conflict'}`; }
+          }
+        } else if (rawBefore && rawBefore.origin === 'weekdays') {
+          const tr = E.applyDeltasToTemplate(state.weekdaysBlocks, before, res.blocks, []);
+          if (tr && tr.ok) { state.weekdaysBlocks = tr.blocks; note = ' · Weekdays updated'; }
+          else { sourceOk = false; note = ` · Weekdays not updated: ${(tr && tr.error) || 'conflict'}`; }
+        } else {
+          const tr = E.applyDeltasToDayEvents(state.weekdaysBlocks, state.dayEvents, state.todayDate, before, res.blocks, []);
+          if (tr && tr.ok) { state.dayEvents = tr.dayEvents; note = ` · ${todayName} event updated`; }
+          else { sourceOk = false; note = ` · ${todayName} event not updated: ${(tr && tr.error) || 'conflict'}`; }
+        }
       }
       const label = isAdd ? `Added “${wasCaption}” to ${LANE_NAMES[draft.lane] || draft.lane}` : `Retimed “${wasCaption}”`;
-      undoId = pushTimingEntry({
-        source: 'phone', kind: isAdd ? 'add' : 'edit', undoable: !(draft.alsoTemplate && tplOk),
-        label: `${label}${tplNote}`, detail: `${fmtTime(draft.start)}–${fmtTime(draft.start + draft.duration)}`, snapshot: before
+      const undoable = !(draft.alsoRecurring && sourceOk);
+      const undoId = pushTimingEntry({
+        source: 'phone', kind: isAdd ? 'add' : 'edit', undoable,
+        label: `${label}${note}`, detail: `${fmtTime(draft.start)}–${fmtTime(draft.start + draft.duration)}`, snapshot: before
       });
-      logActivity({ actor: 'Parent', kind: 'shift', text: `${label}${tplNote}`, undoId: (draft.alsoTemplate && tplOk) ? null : undoId });
+      logActivity({ actor: 'Parent', kind: 'shift', text: `${label}${note}`, undoId: undoable ? undoId : null });
       phoneModal = null;
       refreshPhone({ keepScroll: true });
       renderIpad({ followNow: false });
-      if (draft.alsoTemplate && tplOk) showPhoneToast(`${label} · ${tplName} template updated`);
-      else showPhoneToast(`${label}${tplNote}`, { actionLabel: (draft.alsoTemplate && tplOk) ? null : 'Undo', onAction: () => undoTiming(undoId, { device: 'phone' }) });
-    } else {
-      state.templates[state.templateDay] = res.blocks;
-      logActivity({ actor: 'Parent', kind: 'shift', text: `${isAdd ? 'Added' : 'Edited'} “${wasCaption}” in ${tplName} template` });
+      if (draft.alsoRecurring && sourceOk) showPhoneToast(`${label}${note}`);
+      else showPhoneToast(`${label}${note}`, { actionLabel: 'Undo', onAction: () => undoTiming(undoId, { device: 'phone' }) });
+      return;
+    }
+    if (scope === 'weekdays') {
+      state.weekdaysBlocks = res.blocks;
+      logActivity({ actor: 'Parent', kind: 'shift', text: `${isAdd ? 'Added' : 'Edited'} “${wasCaption}” in the Weekdays plan` });
       phoneModal = null;
       refreshPhone({ keepScroll: true });
-      showPhoneToast(`${tplName} template updated · today unchanged`);
+      showPhoneToast('Weekdays plan updated · today unchanged');
+      return;
     }
+    const dayName = E.dayLabelForDate(state.templateDate);
+    state.dayEvents = res.dayEvents;
+    logActivity({ actor: 'Parent', kind: 'shift', text: `${isAdd ? 'Added' : 'Edited'} “${wasCaption}” in the ${dayName} plan` });
+    phoneModal = null;
+    refreshPhone({ keepScroll: true });
+    showPhoneToast(`${dayName} plan updated · today unchanged`);
   }
 
   function applyEditorSkip(keepGap) {
@@ -2317,44 +2523,66 @@
     if (!m || m.type !== 'blockEdit') return;
     const { scope, id } = m;
     const blocks = editorScopeBlocks(scope);
-    const opt = scope === 'template' ? { template: true } : { simNow: state.simNow };
-    const res = E.applySkip(blocks, id, { keepGap: !!keepGap }, opt);
-    if (!res || !res.ok) { showPhoneToast((res && res.error) || 'Could not skip that'); return; }
     const raw = blocks.find((b) => b.id === id);
     const title = raw ? raw.title : 'Block';
-    const tplName = E.WEEKDAY_LABELS[state.templateDay];
     const before = clone(state.todayBlocks);
-    let note = '';
-    let tplOk = true;
+    let res;
+    if (scope === 'day') {
+      res = E.skipDayEvent(state.weekdaysBlocks, state.dayEvents, state.templateDate, id, { keepGap: !!keepGap });
+    } else {
+      const opt = scope === 'today' ? { simNow: state.simNow } : { template: true };
+      res = E.applySkip(blocks, id, { keepGap: !!keepGap }, opt);
+    }
+    if (!res || !res.ok) { showPhoneToast((res && res.error) || 'Could not skip that'); return; }
+    const todayName = todayDayName();
 
     if (scope === 'today') {
       state.todayBlocks = res.blocks;
-      if (m.draft.alsoTemplate) {
-        const tr = E.applySkip(state.templates[state.templateDay], id, { keepGap: !!keepGap }, { template: true });
-        if (tr && tr.ok) { state.templates[state.templateDay] = tr.blocks; note = ` · ${tplName} template updated`; }
-        else { tplOk = false; note = ` · template not updated: ${(tr && tr.error) || 'conflict'}`; }
+      let note = '';
+      let sourceOk = true;
+      if (m.draft.alsoRecurring) {
+        const rawBefore = before.find((b) => b.id === id);
+        if (rawBefore && rawBefore.origin === 'weekdays') {
+          const tr = E.applyDeltasToTemplate(state.weekdaysBlocks, before, res.blocks, [id]);
+          if (tr && tr.ok) { state.weekdaysBlocks = tr.blocks; note = ' · Weekdays updated'; }
+          else { sourceOk = false; note = ` · Weekdays not updated: ${(tr && tr.error) || 'conflict'}`; }
+        } else {
+          const tr = E.applyDeltasToDayEvents(state.weekdaysBlocks, state.dayEvents, state.todayDate, before, res.blocks, [id]);
+          if (tr && tr.ok) { state.dayEvents = tr.dayEvents; note = ` · ${todayName} event updated`; }
+          else { sourceOk = false; note = ` · ${todayName} event not updated: ${(tr && tr.error) || 'conflict'}`; }
+        }
       }
       const label = `Skipped “${title}”${keepGap ? ' (gap left open)' : res.pulled ? ` (pulled following blocks up ${res.pulled} min)` : ' (gap left open)'}`;
+      const undoable = !(m.draft.alsoRecurring && sourceOk);
       const undoId = pushTimingEntry({
-        source: 'phone', kind: 'skip', undoable: !(m.draft.alsoTemplate && tplOk),
+        source: 'phone', kind: 'skip', undoable,
         label: `${label}${note}`, detail: keepGap ? 'Clock times unchanged' : `Pulled up ${res.pulled} min before the next barrier`, snapshot: before
       });
-      logActivity({ actor: 'Parent', kind: 'shift', text: `${label}${note}`, undoId: (m.draft.alsoTemplate && tplOk) ? null : undoId });
+      logActivity({ actor: 'Parent', kind: 'shift', text: `${label}${note}`, undoId: undoable ? undoId : null });
       phoneModal = null;
       refreshPhone({ keepScroll: true });
       renderIpad({ followNow: false });
-      showPhoneToast(label, { actionLabel: (m.draft.alsoTemplate && tplOk) ? null : 'Undo', onAction: () => undoTiming(undoId, { device: 'phone' }) });
-    } else {
-      state.templates[state.templateDay] = res.blocks;
-      logActivity({ actor: 'Parent', kind: 'shift', text: `Skipped “${title}” in ${tplName} template` });
+      showPhoneToast(`${label}${note}`, { actionLabel: 'Undo', onAction: () => undoTiming(undoId, { device: 'phone' }) });
+      return;
+    }
+    if (scope === 'weekdays') {
+      state.weekdaysBlocks = res.blocks;
+      logActivity({ actor: 'Parent', kind: 'shift', text: `Skipped “${title}” in the Weekdays plan` });
       phoneModal = null;
       refreshPhone({ keepScroll: true });
-      showPhoneToast(`${title} skipped in ${tplName} template · today unchanged`);
+      showPhoneToast(`${title} skipped in the Weekdays plan · today unchanged`);
+      return;
     }
+    const dayName = E.dayLabelForDate(state.templateDate);
+    state.dayEvents = res.dayEvents;
+    logActivity({ actor: 'Parent', kind: 'shift', text: `Skipped “${title}” in the ${dayName} plan` });
+    phoneModal = null;
+    refreshPhone({ keepScroll: true });
+    showPhoneToast(`${title} skipped in the ${dayName} plan · today unchanged`);
   }
 
   function reopenBlock(scope, id) {
-    const blocks = scope === 'today' ? state.todayBlocks : state.templates[state.templateDay];
+    const blocks = scope === 'today' ? state.todayBlocks : editorScopeBlocks(scope);
     const raw = blocks.find((b) => b.id === id);
     if (!raw || raw.status !== 'done') return;
     if (scope === 'today') {
@@ -2390,6 +2618,10 @@
     if (tlCard) {
       if (e.target.closest('[data-ptl-resize]')) return;
       e.stopPropagation();
+      if (tlCard.dataset.ptlReadonly === '1') {
+        showPhoneToast('Daily event from Weekdays — edit it in the Weekdays tab');
+        return;
+      }
       openBlockEditor(tlCard.dataset.ptlScope, tlCard.dataset.ptlId);
       return;
     }
@@ -2413,26 +2645,31 @@
     if (action === 'shift-chip') {
       const d = Number(el.dataset.delta);
       state.quickShift.delta = state.quickShift.delta === d ? 0 : d;
-      if (!state.quickShift.delta) state.quickShift.alsoTemplate = false;
+      if (!state.quickShift.delta) state.quickShift.alsoRecurring = false;
       renderPhoneTodayIntoDom();
       renderPhoneOverlaySafe();
       return;
     }
     if (action === 'shift-cancel') {
-      state.quickShift = { delta: 0, alsoTemplate: false };
+      state.quickShift = { delta: 0, alsoRecurring: false };
       renderPhoneTodayIntoDom();
       return;
     }
     if (action === 'shift-apply') { applyQuickShift(); return; }
     if (action === 'add-block') { openAddBlock('today'); return; }
     if (action === 'edit-today-block') { openBlockEditor('today', el.dataset.id); return; }
-    if (action === 'set-template-day') {
-      state.templateDay = el.dataset.day;
+    if (action === 'set-template-view') {
+      if (el.dataset.view === 'weekdays') {
+        state.templateView = 'weekdays';
+      } else {
+        state.templateView = 'day';
+        state.templateDate = el.dataset.date || state.todayDate;
+      }
       refreshPhone({ keepScroll: true });
       return;
     }
-    if (action === 'edit-template-block') { openBlockEditor('template', el.dataset.id); return; }
-    if (action === 'add-template-block') { openAddBlock('template'); return; }
+    if (action === 'edit-template-block') { openBlockEditor(templateScope(), el.dataset.id); return; }
+    if (action === 'add-template-block') { openAddBlock(templateScope()); return; }
     if (action === 'copy-transcript') {
       const f = state.feedback.find((x) => x.id === el.dataset.id);
       if (!f) return;
@@ -2590,7 +2827,7 @@
         m.draft.lane = el.dataset.lane;
         if (isAdd) {
           const blocks = editorScopeBlocks(m.scope);
-          m.draft.start = findFreeSlot(blocks, m.draft.lane, m.draft.duration, 0, m.scope === 'template');
+          m.draft.start = findFreeSlot(blocks, m.draft.lane, m.draft.duration, 0, m.scope !== 'today');
         }
         renderPhoneOverlay();
         return;
@@ -2609,6 +2846,31 @@
         } else {
           d.duration = Math.max(5, Math.min(240, d.duration + delta));
         }
+        renderPhoneOverlay();
+        return;
+      }
+      if (action === 'editor-recur-type') {
+        syncEditorTitle();
+        m.draft.recurrenceType = el.dataset.type;
+        if (el.dataset.type === 'nth' && !(m.draft.recurrenceOrdinals || []).length) {
+          m.draft.recurrenceOrdinals = [E.weekdayOrdinal(state.templateDate)];
+        }
+        renderPhoneOverlay();
+        return;
+      }
+      if (action === 'editor-recur-interval') {
+        syncEditorTitle();
+        const delta = Number(el.dataset.delta);
+        m.draft.recurrenceInterval = Math.max(2, Math.min(12, (Number(m.draft.recurrenceInterval) || 2) + delta));
+        renderPhoneOverlay();
+        return;
+      }
+      if (action === 'editor-recur-ordinal') {
+        syncEditorTitle();
+        const n = Number(el.dataset.n);
+        const cur = new Set(m.draft.recurrenceOrdinals || []);
+        if (cur.has(n)) cur.delete(n); else cur.add(n);
+        m.draft.recurrenceOrdinals = Array.from(cur).sort((a, b) => a - b);
         renderPhoneOverlay();
         return;
       }
@@ -2778,8 +3040,15 @@
   }
 
   function ptlNormalizedBase(scope) {
-    const raw = scope === 'today' ? state.todayBlocks : state.templates[state.templateDay];
+    const raw = scopeBlocksFor(scope);
     return E.normalizeBlocks(raw, scope === 'today' ? Infinity : null);
+  }
+
+  function phoneFlowEdit(scope, id, input) {
+    if (scope === 'day') {
+      return E.applyDayFlowEdit(state.weekdaysBlocks, state.dayEvents, state.templateDate, id, input);
+    }
+    return E.applyFlowEdit(scopeBlocksFor(scope), id, input, ptlScopeOpts(scope));
   }
 
   function clearPhoneDragUi() {
@@ -2908,7 +3177,7 @@
       if (!force && key === d.key) return;
       d.targetStart = target;
       d.key = key;
-      const res = E.applyFlowEdit(d.baseBlocks, d.id, { start: target }, ptlScopeOpts(d.scope));
+      const res = phoneFlowEdit(d.scope, d.id, { start: target });
       d.preview = res;
       d.valid = !!res.ok;
       d.error = res.error || '';
@@ -2931,7 +3200,7 @@
     d.resizeMoved = true;
     d.targetDuration = targetDur;
     d.key = key;
-    const res = E.applyFlowEdit(d.baseBlocks, d.id, { duration: targetDur }, ptlScopeOpts(d.scope));
+    const res = phoneFlowEdit(d.scope, d.id, { duration: targetDur });
     d.preview = res;
     d.valid = !!res.ok;
     d.error = res.error || '';
@@ -3060,7 +3329,6 @@
 
   function applyPhoneFlowResult(d) {
     const scope = d.scope;
-    const tplName = E.WEEKDAY_LABELS[state.templateDay];
     const title = d.block.title;
     const baseLabel = d.mode === 'drag'
       ? `Moved “${title}” to ${fmtTime(d.targetStart)}`
@@ -3076,16 +3344,24 @@
         snapshot: before
       });
       logActivity({ actor: 'Parent', kind: 'shift', text: baseLabel, undoId });
-      state.quickShift = { delta: 0, alsoTemplate: false };
+      state.quickShift = { delta: 0, alsoRecurring: false };
       refreshPhone({ keepScroll: true });
       renderIpad({ followNow: false });
       showPhoneToast(baseLabel, { actionLabel: 'Undo', onAction: () => undoTiming(undoId, { device: 'phone' }) });
-    } else {
-      state.templates[state.templateDay] = d.preview.blocks;
-      logActivity({ actor: 'Parent', kind: 'shift', text: `${baseLabel} in ${tplName} template` });
-      refreshPhone({ keepScroll: true });
-      showPhoneToast(`${tplName} template updated · today unchanged`);
+      return;
     }
+    if (scope === 'weekdays') {
+      state.weekdaysBlocks = d.preview.blocks;
+      logActivity({ actor: 'Parent', kind: 'shift', text: `${baseLabel} in the Weekdays plan` });
+      refreshPhone({ keepScroll: true });
+      showPhoneToast('Weekdays plan updated · today unchanged');
+      return;
+    }
+    const dayName = E.dayLabelForDate(state.templateDate);
+    state.dayEvents = d.preview.dayEvents;
+    logActivity({ actor: 'Parent', kind: 'shift', text: `${baseLabel} in the ${dayName} plan` });
+    refreshPhone({ keepScroll: true });
+    showPhoneToast(`${dayName} plan updated · today unchanged`);
   }
 
   function onPhoneContentKeydown(e) {
@@ -3093,6 +3369,10 @@
     const card = e.target.closest('.ptl-card');
     if (!card) return;
     e.preventDefault();
+    if (card.dataset.ptlReadonly === '1') {
+      showPhoneToast('Daily event from Weekdays — edit it in the Weekdays tab');
+      return;
+    }
     openBlockEditor(card.dataset.ptlScope, card.dataset.ptlId);
   }
 
@@ -3246,26 +3526,9 @@
       }
     });
     document.getElementById('phoneContent').addEventListener('change', (e) => {
-      if (e.target && e.target.id === 'alsoTemplateChk') {
-        state.quickShift.alsoTemplate = e.target.checked;
-        const preview = document.getElementById('quickShiftPreview');
-        if (preview) {
-          const qs = state.quickShift;
-          const res = E.applyQuickOffset(state.todayBlocks, qs.delta, { simNow: state.simNow });
-          if (res.ok) {
-            preview.innerHTML = `
-              <div class="shift-preview">
-                <div class="shift-preview-title">${ic('sparkles', 13)} Preview · ${qs.delta > 0 ? '+' : '−'}${Math.abs(qs.delta)} min ${qs.delta > 0 ? 'later' : 'earlier'} · ${res.changes.length} change${res.changes.length === 1 ? '' : 's'}</div>
-                ${previewListHtml(res.changes, { max: 5 })}
-                <label class="check-row"><input type="checkbox" id="alsoTemplateChk" ${qs.alsoTemplate ? 'checked' : ''}><span class="check-box">${ic('check', 13, 3)}</span><span>Also update ${weekdayLabel()} template</span></label>
-                <div class="shift-actions">
-                  <button type="button" class="btn btn-ghost" data-phone-action="shift-cancel">Cancel</button>
-                  <button type="button" class="btn btn-primary" data-phone-action="shift-apply">Apply shift ${qs.delta > 0 ? '+' : '−'}${Math.abs(qs.delta)}m</button>
-                </div>
-                <div class="shift-note">Pins stay fixed. If a flexible block hits a pin, it jumps after it. ${qs.alsoTemplate ? `<strong>${weekdayLabel()} template will get the same shift.</strong>` : `Only today changes.`}</div>
-              </div>`;
-          }
-        }
+      if (e.target && e.target.id === 'alsoRecurringChk') {
+        state.quickShift.alsoRecurring = e.target.checked;
+        renderQuickShiftPreview();
       }
     });
 

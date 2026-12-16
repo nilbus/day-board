@@ -176,14 +176,14 @@ function t(blocks, id) { const b = block(blocks, id); return [b.start, b.start +
   assert.equal(E.validateSchedule(push.blocks).ok, true);
 }
 
-// Templates are separate from today and quick-offset cleanly.
+// The Weekdays plan is separate from today and quick-offsets cleanly.
 {
   const d = seed();
-  const tq = E.applyQuickOffset(d.templates.wednesday, 15, { template: true });
+  const tq = E.applyQuickOffset(d.weekdaysBlocks, 15, { template: true });
   assert.equal(tq.ok, true);
   assert.equal(E.validateSchedule(tq.blocks).ok, true);
   assert.equal(d.todayBlocks.find((b) => b.id === 'locke-la').start, 600);
-  const tq2 = E.applyQuickOffset(d.templates.wednesday, -15, { template: true });
+  const tq2 = E.applyQuickOffset(d.weekdaysBlocks, -15, { template: true });
   assert.equal(tq2.ok, true);
   assert.equal(E.validateSchedule(tq2.blocks).ok, true);
 }
@@ -371,11 +371,11 @@ function t(blocks, id) { const b = block(blocks, id); return [b.start, b.start +
   assert.match(everyoneIntoPin.error, /push an Everyone event onto a fixed event/);
 }
 
-// Flow: templates use the same rules without active/past locks and stay isolated from today.
+// Flow: the Weekdays plan uses the same rules without active/past locks and stays isolated from today.
 {
   const d = seed();
-  const before = t(d.templates.wednesday, 'ed-duolingo');
-  const r = E.applyFlowEdit(d.templates.wednesday, 'ed-duolingo', { start: 615 }, { template: true });
+  const before = t(d.weekdaysBlocks, 'ed-duolingo');
+  const r = E.applyFlowEdit(d.weekdaysBlocks, 'ed-duolingo', { start: 615 }, { template: true });
   assert.equal(r.ok, true);
   assert.equal(E.validateSchedule(r.blocks).ok, true);
   assert.deepEqual(t(r.blocks, 'ed-la'), [560, 610]);
@@ -383,12 +383,175 @@ function t(blocks, id) { const b = block(blocks, id); return [b.start, b.start +
   assert.deepEqual(t(r.blocks, 'ed-math'), [645, 690]);
   assert.deepEqual(t(r.blocks, 'ed-hand'), [780, 800]);
   assert.deepEqual(t(r.blocks, 'hike'), [690, 750]);
-  assert.deepEqual(t(d.templates.wednesday, 'ed-duolingo'), before);
+  assert.deepEqual(t(d.weekdaysBlocks, 'ed-duolingo'), before);
   assert.deepEqual(t(d.todayBlocks, 'ed-duolingo'), [780, 810]);
 
-  const pin = E.applyFlowEdit(d.templates.wednesday, 'ed-piano', { start: 700 }, { template: true });
+  const pin = E.applyFlowEdit(d.weekdaysBlocks, 'ed-piano', { start: 700 }, { template: true });
   assert.equal(pin.ok, false);
   assert.match(pin.error, /Fixed events/);
+}
+
+// Weekdays plan + day-specific events resolve by date with read-only weekday inheritance.
+{
+  const d = seed();
+  assert.equal(E.DEMO_DATE, '2026-12-16');
+  assert.deepEqual(E.nextDays(d.todayDate, 7), [
+    '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19',
+    '2026-12-20', '2026-12-21', '2026-12-22'
+  ]);
+  const wed = E.resolveDayPlan('2026-12-16', d.weekdaysBlocks, d.dayEvents);
+  assert.equal(wed.ok, true);
+  assert.equal(block(wed.blocks, 'locke-math').readOnly, true);
+  assert.equal(block(wed.blocks, 'locke-math').origin, 'weekdays');
+  assert.equal(t(wed.blocks, 'locke-math')[0], 560);
+
+  // Thursday has the recurring Co-op Day anchor; inherited flexible events flow around it.
+  const thu = E.resolveDayPlan('2026-12-17', d.weekdaysBlocks, d.dayEvents);
+  assert.equal(thu.ok, true);
+  assert.equal(E.validateSchedule(thu.blocks).ok, true);
+  assert.deepEqual(t(thu.blocks, 'day-coop'), [690, 750]);
+  assert.deepEqual(t(thu.blocks, 'hike'), [750, 810]);
+  assert.deepEqual(t(thu.blocks, 'lunch'), [810, 840]);
+  assert.deepEqual(t(thu.blocks, 'locke-reading'), [870, 900]);
+  assert.deepEqual(t(thu.blocks, 'ed-duolingo'), [870, 900]);
+  assert.deepEqual(t(thu.blocks, 'starwars'), [915, 1035]);
+  assert.deepEqual(t(thu.blocks, 'locke-hand'), [1035, 1080]);
+  assert.deepEqual(t(thu.blocks, 'ed-scripture'), [1035, 1080]);
+  assert.equal(block(thu.blocks, 'hike').readOnly, true);
+  assert.equal(block(thu.blocks, 'day-coop').readOnly, false);
+  // The authored Weekdays plan is untouched.
+  assert.deepEqual(t(d.weekdaysBlocks, 'hike'), [690, 750]);
+
+  // Saturday/Sunday inherit nothing from Weekdays; Saturday has its own events.
+  const sat = E.resolveDayPlan('2026-12-19', d.weekdaysBlocks, d.dayEvents);
+  const sun = E.resolveDayPlan('2026-12-20', d.weekdaysBlocks, d.dayEvents);
+  assert.equal(sat.ok, true);
+  assert.equal(sun.ok, true);
+  assert.equal(block(sat.blocks, 'locke-math'), undefined);
+  assert.equal(block(sun.blocks, 'locke-math'), undefined);
+  assert.equal(sat.blocks.every((b) => b.origin === 'day'), true);
+  assert.deepEqual(t(sat.blocks, 'day-soccer'), [600, 660]);
+  assert.deepEqual(t(sat.blocks, 'day-birthday'), [840, 960]);
+  assert.equal(sun.blocks.length, 0);
+}
+
+// Recurrence rules: one-off, weekly, every-N-weeks, and nth weekday.
+{
+  const oneOff = { anchorDate: '2026-12-20', recurrence: null };
+  assert.equal(E.occursOn(oneOff, '2026-12-20'), true);
+  assert.equal(E.occursOn(oneOff, '2026-12-27'), false);
+
+  const weekly = { anchorDate: '2026-12-18', recurrence: { type: 'weekly', interval: 1 } };
+  assert.equal(E.occursOn(weekly, '2026-12-18'), true);
+  assert.equal(E.occursOn(weekly, '2026-12-25'), true);
+  assert.equal(E.occursOn(weekly, '2027-01-01'), true);
+  assert.equal(E.occursOn(weekly, '2026-12-19'), false);
+  assert.equal(E.occursOn(weekly, '2026-12-11'), false);
+
+  const biweekly = { anchorDate: '2026-12-18', recurrence: { type: 'weekly', interval: 2 } };
+  assert.equal(E.occursOn(biweekly, '2026-12-18'), true);
+  assert.equal(E.occursOn(biweekly, '2026-12-25'), false);
+  assert.equal(E.occursOn(biweekly, '2027-01-01'), true);
+
+  const nth = { anchorDate: '2026-12-21', recurrence: { type: 'nth', ordinals: [1, 3] } };
+  assert.equal(E.occursOn(nth, '2026-12-21'), true); // 3rd Monday
+  assert.equal(E.occursOn(nth, '2026-12-28'), false); // 4th Monday
+  assert.equal(E.occursOn(nth, '2027-01-04'), true); // 1st Monday
+  assert.equal(E.occursOn(nth, '2027-01-11'), false); // 2nd Monday
+  assert.equal(E.occursOn(nth, '2027-01-18'), true); // 3rd Monday
+}
+
+// Adding future-dated one-off/recurring events keeps date plans valid and scoped to matching dates.
+{
+  const d = seed();
+  const one = E.addDayEvent(d.weekdaysBlocks, d.dayEvents, {
+    date: '2026-12-20', title: 'Dentist', lane: 'locke', start: 540, duration: 30, pinned: false, recurrence: null
+  });
+  assert.equal(one.ok, true);
+  assert.equal(E.resolveDayPlan('2026-12-20', d.weekdaysBlocks, one.dayEvents).ok, true);
+  assert.equal(E.eventsForDate(one.dayEvents, '2026-12-20').some((e) => e.title === 'Dentist'), true);
+  assert.equal(E.eventsForDate(one.dayEvents, '2026-12-27').some((e) => e.title === 'Dentist'), false);
+
+  const weekly = E.addDayEvent(d.weekdaysBlocks, d.dayEvents, {
+    date: '2026-12-18', title: 'Piano Lesson', lane: 'ed', start: 18 * 60 + 30, duration: 30,
+    pinned: false, recurrence: { type: 'weekly', interval: 1 }
+  });
+  assert.equal(weekly.ok, true);
+  assert.equal(E.resolveDayPlan('2026-12-18', d.weekdaysBlocks, weekly.dayEvents).ok, true);
+  assert.equal(E.resolveDayPlan('2026-12-25', d.weekdaysBlocks, weekly.dayEvents).ok, true);
+  assert.equal(E.eventsForDate(weekly.dayEvents, '2026-12-19').some((e) => e.title === 'Piano Lesson'), false);
+
+  const every2 = E.addDayEvent(d.weekdaysBlocks, d.dayEvents, {
+    date: '2026-12-20', title: 'Meet-up', lane: 'shared', start: 600, duration: 60,
+    pinned: false, recurrence: { type: 'weekly', interval: 2 }
+  });
+  assert.equal(every2.ok, true);
+  assert.equal(E.eventsForDate(every2.dayEvents, '2026-12-27').some((e) => e.title === 'Meet-up'), false);
+  assert.equal(E.eventsForDate(every2.dayEvents, '2027-01-03').some((e) => e.title === 'Meet-up'), true);
+
+  const nth = E.addDayEvent(d.weekdaysBlocks, d.dayEvents, {
+    date: '2026-12-21', title: 'Lunch Bunch', lane: 'shared', start: 18 * 60, duration: 30,
+    pinned: false, recurrence: { type: 'nth', ordinals: [1, 3] }
+  });
+  assert.equal(nth.ok, true);
+  assert.equal(E.eventsForDate(nth.dayEvents, '2027-01-04').some((e) => e.title === 'Lunch Bunch'), true);
+  assert.equal(E.eventsForDate(nth.dayEvents, '2027-01-11').some((e) => e.title === 'Lunch Bunch'), false);
+
+  const bad = E.addDayEvent(d.weekdaysBlocks, d.dayEvents, {
+    date: '2026-12-21', title: 'Bad', lane: 'shared', start: 18 * 60, duration: 30,
+    pinned: false, recurrence: { type: 'nth', ordinals: [1] }
+  });
+  assert.equal(bad.ok, false); // Dec 21 is the 3rd Monday, not in the rule
+}
+
+// Day-specific flow edit previews and commits only the day event source; inherited Weekdays stays put.
+{
+  const d = seed();
+  const beforeWeekdays = JSON.stringify(d.weekdaysBlocks);
+  const preview = E.applyDayFlowEdit(d.weekdaysBlocks, d.dayEvents, '2026-12-18', 'day-park', { start: 690 });
+  assert.equal(preview.ok, true);
+  assert.deepEqual(t(preview.blocks, 'day-park'), [690, 750]);
+  assert.deepEqual(t(preview.blocks, 'hike'), [750, 810]);
+  assert.deepEqual(t(preview.blocks, 'lunch'), [810, 840]);
+  assert.equal(d.dayEvents.find((e) => e.id === 'day-park').start, 17 * 60 + 30);
+  assert.equal(JSON.stringify(d.weekdaysBlocks), beforeWeekdays);
+  // Day-specific events cannot land on inherited pins.
+  const clash = E.applyDayFlowEdit(d.weekdaysBlocks, d.dayEvents, '2026-12-18', 'day-park', { start: 14 * 60 });
+  assert.equal(clash.ok, false);
+}
+
+// Source-aware also-update from Today: inherited blocks update Weekdays, day events update their own source.
+{
+  const d = seed();
+  const beforeWeekdays = t(d.weekdaysBlocks, 'ed-duolingo');
+  const flow = E.applyFlowEdit(d.todayBlocks, 'ed-duolingo', { start: 615 }, { simNow: d.simNow });
+  assert.equal(flow.ok, true);
+  const inheritedSrc = E.applyDeltasToTemplate(d.weekdaysBlocks, d.todayBlocks, flow.blocks, []);
+  assert.equal(inheritedSrc.ok, true);
+  assert.deepEqual(t(inheritedSrc.blocks, 'ed-duolingo'), [615, 645]);
+  assert.deepEqual(t(inheritedSrc.blocks, 'ed-math'), [645, 690]);
+  assert.deepEqual(t(inheritedSrc.blocks, 'ed-hand'), [780, 800]);
+  assert.notDeepEqual(t(d.weekdaysBlocks, 'ed-duolingo'), [615, 645]);
+  assert.deepEqual(beforeWeekdays, [780, 810]);
+
+  // Add a recurring Wednesday event, rebuild today from the resolved day plan, then move it today
+  // and carry the change to its day-event source.
+  const added = E.addDayEvent(d.weekdaysBlocks, d.dayEvents, {
+    date: d.todayDate, title: 'Piano Lesson', lane: 'ed', start: 18 * 60, duration: 30,
+    pinned: false, recurrence: { type: 'weekly', interval: 1 }
+  });
+  assert.equal(added.ok, true);
+  const today2 = E.resolveDayPlan(d.todayDate, d.weekdaysBlocks, added.dayEvents).blocks;
+  const moved = E.applyFlowEdit(today2, added.eventId, { start: 18 * 60 + 15 }, { simNow: 8 * 60 + 45 });
+  assert.equal(moved.ok, true);
+  const daySrc = E.applyDeltasToDayEvents(d.weekdaysBlocks, added.dayEvents, d.todayDate, today2, moved.blocks, []);
+  assert.equal(daySrc.ok, true);
+  const nextWed = E.resolveDayPlan('2026-12-23', d.weekdaysBlocks, daySrc.dayEvents);
+  assert.equal(nextWed.ok, true);
+  const lesson = nextWed.blocks.find((b) => b.title === 'Piano Lesson');
+  assert.deepEqual([lesson.start, lesson.start + lesson.duration], [18 * 60 + 15, 18 * 60 + 45]);
+  assert.equal(daySrc.dayEvents.some((e) => e.title === 'Piano Lesson' && e.lane === 'ed'), true);
+  assert.equal(E.getLaneOnly(d.weekdaysBlocks, 'ed').some((b) => b.title === 'Piano Lesson'), false);
 }
 
 console.log('engine tests passed');

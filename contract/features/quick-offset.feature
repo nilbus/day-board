@@ -30,12 +30,12 @@ Feature: Family quick offset
     And the schedule is valid
 
   @OFFSET-4 @SCHED-4
-  Scenario: Offsetting a weekday template leaves today untouched
+  Scenario: Offsetting the Weekdays plan leaves today untouched
     Given a fresh Wednesday school day starting at 8:45 AM
-    When the parent applies a family quick offset of +15 minutes to the Wednesday template
+    When the parent applies a family quick offset of +15 minutes to the Weekdays plan
     Then the operation succeeds
-    And the Wednesday template is valid
-    And the Everyone event Family Hike starts at 11:45 AM on the Wednesday template
-    And Locke's Scripture Study is fixed from 2:00 PM to 2:30 PM on the Wednesday template
+    And the Weekdays plan is valid
+    And the Everyone event Family Hike starts at 11:45 AM on the Weekdays plan
+    And Locke's Scripture Study is fixed from 2:00 PM to 2:30 PM on the Weekdays plan
     And the Everyone event Family Hike starts at 11:30 AM
     And Locke's Scripture Study is fixed from 2:00 PM to 2:30 PM

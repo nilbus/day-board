@@ -33,7 +33,10 @@ These words are the system metaphor. Use them in UI copy, tests, issues, and cod
 | **Kid lane** | One child's ordered chain of blocks (Locke or Ed). Lanes are staggered; they are not synchronized slots. |
 | **Everyone event** | A shared activity (Family Hike, Lunch, Star Wars) that spans both lanes and all kids. |
 | **Pin / fixed block** | An appointment that stays at its clock time. Pins never move and cap cascades and pull-ups. |
-| **Weekday template** | The reusable Mon–Fri plan. **Today** starts from its weekday template and is editable separately. |
+| **Weekdays plan** | The reusable Mon–Fri plan. Its events repeat every weekday and appear read-only on Monday–Friday day plans. |
+| **Day plan** | The resolved plan for one calendar date: inherited Weekdays events (Mon–Fri only) flowed around that date's day-specific events. **Today** starts from today's resolved day plan and is editable separately. |
+| **Day-specific event** | An event that lives on a calendar date: either a one-off or recurring (weekly, every N weeks, or nth weekday such as 1st & 3rd). Day-specific events on a day tab are editable and flow inherited Weekdays blocks around them. |
+| **Rolling seven days** | The Template tab lists **Weekdays** followed by today and the next six dates, starting from today, so weekends are included and every weekday appears once. |
 | **Barrier** | A pinned, completed, or currently in-progress block. Barriers cannot be crossed or moved by a drag/drop. |
 | **Gap ↑** | An early-finish control showing minutes available to pull a lane (or a shared event when both lanes are free) earlier. |
 | **Late ↓** | An overrun control showing minutes to push a following segment later. Lateness never shifts anything until ↓ is tapped. |
@@ -48,7 +51,7 @@ These words are the system metaphor. Use them in UI copy, tests, issues, and cod
 | PRD-2 | **Roles and editing boundary.** Either parent can edit or shift the schedule, switch iPad modes, manage chores, and act on feedback from their phone. Children do not edit the schedule, templates, or settings from the iPad. The iPad is a display and check-off surface with gap/late controls, feedback capture, and chores check-off. |
 | PRD-3 | **Family v1 content.** The family uses the names Locke and Ed for the kids and Mom and Dad for the parents. Blocks are simple titles such as Math, Language Arts, Personal Reading, Handwriting, Typing, Scripture Study, Piano, Duolingo, Play Outside, Family Hike, Lunch, and Star Wars (2 hours). Pinned anchors (for example Piano and Scripture Study) stay at their clock times. |
 | PRD-4 | **v1 is done when...** The family runs one full school week of real use including a disrupted day: at least one family shift, one ↑/↓ timing change, one chore claim/done, and one feedback note, with overnight hardware sleep/wake working on the actual iPad (target: returns straight to the app without a lock screen; a lock-screen swipe/passcode is the accepted fallback) and no terminal or manual fixes. |
-| PRD-5 | **Out of scope for v1.** No lesson/curriculum notes, per-child notes, links, files, or videos; no grades or attendance; no rewards or points; no meal planning; no external calendar sync; no analytics; no Android; no one-off future-date overrides; no chore/todo notifications; no third-party AI; no multi-tenant, onboarding, or billing. Fixed classes/appointments are added manually as pinned blocks. |
+| PRD-5 | **Out of scope for v1.** No lesson/curriculum notes, per-child notes, links, files, or videos; no grades or attendance; no rewards or points; no meal planning; no external calendar sync; no analytics; no Android; no recurrence beyond weekly, every-N-weeks, or nth-weekday patterns (no multi-day rules or per-occurrence exceptions); no chore/todo notifications; no third-party AI; no multi-tenant, onboarding, or billing. Fixed classes/appointments are added manually as pinned blocks. Future-dated one-off events and weekly/every-N-weeks/nth-weekday recurrence are in scope. |
 | PRD-6 | **Target platforms and portability.** v1 targets native iPadOS and iOS companion apps. This Contract describes capabilities that must hold on any future port, not how the current prototype or native apps are built. |
 
 ## 2. Device, deployment and experience
@@ -67,9 +70,12 @@ These words are the system metaphor. Use them in UI copy, tests, issues, and cod
 | SCHED-1 | **Two iPad modes, switched only from the parent phone.** The iPad shows either the timed Homeschool day or the Chores checklist. A parent changes the mode from the phone; the iPad has no mode switch. The parent phone exposes the mode toggle at the top of both the Today tab and the Chores tab. |
 | SCHED-2 | **Staggered lanes plus shared events.** The Homeschool day has two independent kid lanes, Locke and Ed, whose blocks start and end independently, plus Everyone events (outings, meals, movie) that span both lanes. |
 | SCHED-3 | **Simple blocks.** A block has a title, an owner/lane (Locke, Ed, or Everyone), a start and end time, a pinned/fixed flag, and completion status. v1 has no per-kid notes, attachments, or lesson content. |
-| SCHED-4 | **Weekday template plus today.** Mon–Fri each have a weekday template; today starts from its weekday template. A day-of edit changes today only unless the parent explicitly chooses "also update \<weekday\> template". Template edits never change today. Parents may edit any remaining block earlier today; there are no per-date future overrides in v1, so future changes are made in the weekday template. |
+| SCHED-4 | **Weekdays plan plus day plans and today.** The reusable Weekdays plan holds events that recur every Monday–Friday. Each calendar date layers day-specific events on top; Monday–Friday inherit the Weekdays plan read-only, and weekends inherit nothing from Weekdays. Today starts from the resolved plan for today's date. A day-of edit changes today only unless the parent explicitly chooses to also update the event's source: a Weekdays event updates the Weekdays plan (every weekday), and a day-specific event updates that event/series where it lives (that weekday), leaving Weekdays and other days alone. Template and day-plan edits never change today. Parents may edit any remaining block earlier today. |
 | SCHED-5 | **Pins are immovable anchors.** A pinned block never moves during an offset, shift, cascade, or drag/resize. Flexible blocks that collide with a pin move intact to after the pin and cascade from there; pins also cap pull-ups. A parent can unpin a block in its editor to make it movable. |
 | SCHED-6 | **Now-centered timeline.** On the iPad the current-time line starts about 25% from the top so most of the screen shows what is upcoming, not what is done. Manual scrolling is allowed and pauses auto-follow. After 20–30 seconds idle, or when the next block starts, the view glides back to now. A persistent Now button returns immediately. |
+| SCHED-7 | **Day-plan inheritance and read-only Weekdays blocks.** Weekdays events appear on every Monday–Friday day plan as read-only inherited blocks; only day-specific events are editable on a day tab. Weekends inherit no Weekdays events and may hold their own recurring or one-off events. Day-specific events reorganize inherited flexible blocks around them using the existing flow rules, with live preview, without mutating the authored Weekdays plan; conflicts with inherited pins are refused. |
+| SCHED-8 | **Rolling seven-day template tabs.** The Template surface lists the Weekdays plan followed by today and the next six calendar dates in order starting from today, including Saturday and Sunday, so every weekday appears once in a rolling week. |
+| SCHED-9 | **Future-dated one-off and recurring events.** Creating an event on a future date offers a recurring checkbox. Off (one-off) occurs only on that date. On supports weekly, every-N-weeks (N ≥ 2), and nth-weekday monthly recurrence (for example 1st & 3rd Wednesday). A recurring event keeps its anchor date and start weekday/time and occurs only on dates matching the rule on or after its anchor date. |
 
 ## 4. Check-offs, gaps, and late push
 
@@ -88,10 +94,10 @@ These words are the system metaphor. Use them in UI copy, tests, issues, and cod
 
 | ID | Capability |
 |---|---|
-| OFFSET-1 | **Quick offset controls.** The parent phone Today tab offers family-wide offset chips (−15, −10, −5, +5, +10, +15 minutes) with a live preview of the resulting day before applying, an optional "Also update \<weekday\> template" choice, and Undo after applying. |
+| OFFSET-1 | **Quick offset controls.** The parent phone Today tab offers family-wide offset chips (−15, −10, −5, +5, +10, +15 minutes) with a live preview of the resulting day before applying, an optional choice to also update the recurring sources of today's blocks (the Weekdays plan and today's day-specific events), and Undo after applying. |
 | OFFSET-2 | **Offset later.** A positive family offset extends currently active blocks in both lanes, shifts every later flexible block and shared event later, and leaves pins fixed; the result is a valid schedule. |
 | OFFSET-3 | **Offset earlier.** A negative family offset pulls upcoming flexible blocks and shared events earlier without shortening or moving active blocks and without moving pins; nothing moves into the past, and blocks stay after active/in-progress work. |
-| OFFSET-4 | **Template offsets.** A family quick offset can be applied to a weekday template independently of today, using template rules (no active or past locks) and leaving today unchanged. |
+| OFFSET-4 | **Weekdays-plan offsets.** A family quick offset can be applied to the Weekdays plan independently of today, using template rules (no active or past locks) and leaving today unchanged. |
 
 ## 6. Parent editing: skip, add, block editor, template update
 
@@ -101,7 +107,7 @@ These words are the system metaphor. Use them in UI copy, tests, issues, and cod
 | EDIT-2 | **Add a block.** A parent can add a block with a title, lane (Locke, Ed, or Everyone), start time, and duration. Past starts and conflicts with pins or shared events are refused; overlapping flexible blocks cascade safely. Add retains start/duration time entry. |
 | EDIT-3 | **Block editor.** Tapping an existing block opens an editor to change its title, pin/unpin it, choose "also update \<weekday\> template", Apply, Skip (close gap or leave gap), and Reopen a completed block. Timing of an existing block is changed on the timeline, so the edit sheet shows a timing hint instead of start/duration steppers; the Add sheet keeps steppers. Pinned blocks can be unpinned to become movable; an in-progress block can only be resized. |
 | EDIT-4 | **Retime or edit cascades compatibly.** Moving/retiming a flexible block later pushes its lane tail; colliding with a pin jumps it after the pin; pulling earlier stops at barriers, active work, and now. Completed blocks are frozen. |
-| EDIT-5 | **Apply a today change to the weekday template.** Choosing "also update \<weekday\> template" carries the relative change (and any additions/removals chosen) into that weekday template while keeping the resulting template valid and leaving other weekdays alone. |
+| EDIT-5 | **Apply a today change to its source.** The also-update option on a today edit names and updates the block's origin: a Weekdays-inherited block updates the Weekdays plan for every weekday; a day-specific event updates that event or recurring series where it lives, leaving Weekdays and other days alone. The relative change (and any additions/removals chosen) keeps the resulting source plan valid. |
 
 ## 7. Parent phone timeline and direct manipulation
 
@@ -116,8 +122,9 @@ These words are the system metaphor. Use them in UI copy, tests, issues, and cod
 | FLOW-7 | **Everyone drag is collision-only.** Dragging a flexible Everyone event moves only events its new interval actually overlaps, cascading overlapped Everyone events and pushing overlapped lane events around barriers. Events with spare room and later untouched events stay put; pins never move. |
 | FLOW-8 | **Resize flow runs both ways.** Growing an event pushes later events the same way a drag does. Shrinking a flexible lane event pulls following lane-only blocks earlier up to the next barrier; shrinking a flexible Everyone event pulls both lanes' following blocks and the shared segment earlier up to the next fixed barrier, leaving slack at that barrier. |
 | FLOW-9 | **Legacy off-grid times remain until touched.** Existing off-grid starts/durations (for example 9:20, 10:10, 10:55, or 50-minute blocks) remain unchanged by other edits and stay until that event is interacted with. |
-| FLOW-10 | **Templates use the same flow rules.** Drag/resize on a weekday template applies the same flow rules without active/past locks and leaves today untouched. |
+| FLOW-10 | **Weekdays and day plans use the same flow rules.** Drag/resize on the Weekdays plan applies the same flow rules without active/past locks and leaves today untouched. Drag/resize on a day tab applies the same rules to that date's day-specific events, and the resolved day plan updates around the inherited Weekdays blocks. |
 | FLOW-11 | **Day bounds are enforced.** The schedule has a bounded day (7:00 PM in the sample day); an edit that would push any block past the end of the day is refused rather than dropping blocks. |
+| FLOW-12 | **Day-specific events flow inherited Weekdays blocks.** On a Monday–Friday day plan, adding, dragging, resizing, or editing a day-specific event reorganizes inherited flexible Weekdays blocks around it using the same lane and Everyone cascade rules; inherited pins stay fixed barriers and conflicts with them are refused. The resolved day plan previews live while a day-specific event is adjusted, and inherited blocks cannot be dragged or resized from a day tab. |
 
 ## 8. Chores
 
@@ -207,6 +214,16 @@ These answers changed during the session; the later resolution governs the Contr
     demo history) are not product obligations. The mockup's real behavior is what the current executable Contract
     adapter checks; native apps must satisfy the same Contract.
 
+13. **Weekdays plan, rolling day tabs, and future-dated recurrence.** A schedule that is nearly identical every
+    weekday is modeled with one Weekdays plan (Mon–Fri) plus day-specific events layered per date, rather than five
+    independent weekday templates. Monday–Friday day tabs inherit Weekdays events read-only; Saturday and Sunday
+    inherit nothing from Weekdays. The Template tab's day tabs roll from today through the next six dates so weekends
+    are included. Day-specific events flow inherited flexible blocks around them using the existing flow rules with
+    live preview. The also-update option from Today updates the block's origin: Weekdays events update every weekday,
+    and day events update where they live. Future-dated events were brought into v1 scope: creating an event on a
+    future date has a recurring checkbox supporting weekly, every-N-weeks, and nth-weekday (for example 1st & 3rd)
+    recurrence; non-recurring creates a one-off on that date.
+
 ### Delivery notes (not app capabilities)
 
 - Build path chosen for v1: native iPad app + native iPhone app backed by a managed minimal cloud. Apple Developer
@@ -237,3 +254,7 @@ These answers changed during the session; the later resolution governs the Contr
 
 - **2026-12-16** — Initial Contract extracted from the pre- and post-compaction Fridge iPad session; Gherkin
   executable contract and coverage report added.
+- **2026-12-16** — Replaced independent Mon–Fri templates with the Weekdays plan plus day-specific events, rolled
+  template tabs from today across seven days, added read-only inheritance, day-specific flow preview, source-aware
+  also-update from Today, and future-dated one-off/recurring events (weekly, every N weeks, nth weekday); added
+  `SCHED-7`–`SCHED-9`, `FLOW-12`, and executable `day-plans.feature` scenarios.

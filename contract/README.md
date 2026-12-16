@@ -122,8 +122,9 @@ report covers them.
   coverage plus per-implementation verified coverage. Obligations without executable proof are marked `Declared` —
   they are still binding, not optional.
 - **Current executable slice:** the deterministic scheduling capabilities — day model, pins, check-offs, gap ↑, late
-  ↓, quick offsets, skip/add/retime, template isolation, and parent phone drag/resize flow rules — against the
-  mockup's scheduling engine (26 of 58 obligations).
+  ↓, quick offsets, skip/add/retime, Weekdays plan inheritance, rolling seven-day day plans, source-aware
+  also-update, future-dated one-off/recurring events (weekly, every N weeks, nth weekday), day-specific flow
+  preview, and parent phone drag/resize flow rules — against the mockup's scheduling engine (30 of 62 obligations).
 - **Not yet executable:** UI layout/gestures, iPad mode toggle, chores, verbal feedback/inbox, push notifications,
   undo UI, activity log UI, sync/privacy, and kiosk/hardware sleep-wake. These are declared in `CONTRACT.md` and
   need a UI/device adapter (XCUITest on the native apps, browser driver for the mockup, or device harness for

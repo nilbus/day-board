@@ -148,22 +148,22 @@ Feature: Parent timeline drag and resize flow
     And the schedule is valid
 
   @FLOW-10 @SCHED-4
-  Scenario: Dragging on the Wednesday template uses flow rules and leaves today untouched
+  Scenario: Dragging on the Weekdays plan uses flow rules and leaves today untouched
     Given a fresh Wednesday school day starting at 8:45 AM
-    When the parent drags Ed's Duolingo on the Wednesday template to 10:15 AM
+    When the parent drags Ed's Duolingo on the Weekdays plan to 10:15 AM
     Then the operation succeeds
-    And the Wednesday template is valid
-    And Ed's Duolingo starts at 10:15 AM on the Wednesday template
-    And Ed's Math starts at 10:45 AM on the Wednesday template
-    And Ed's Handwriting starts at 1:00 PM on the Wednesday template
+    And the Weekdays plan is valid
+    And Ed's Duolingo starts at 10:15 AM on the Weekdays plan
+    And Ed's Math starts at 10:45 AM on the Weekdays plan
+    And Ed's Handwriting starts at 1:00 PM on the Weekdays plan
     And Ed's Duolingo starts at 1:00 PM
 
   @FLOW-10
-  Scenario: Resizing on the Wednesday template uses flow rules without active locks
+  Scenario: Resizing on the Weekdays plan uses flow rules without active locks
     Given a fresh Wednesday school day starting at 9:52 AM
-    When the parent resizes Locke's Language Arts to 30 minutes on the Wednesday template
+    When the parent resizes Locke's Language Arts to 30 minutes on the Weekdays plan
     Then the operation succeeds
-    And the Wednesday template is valid
-    And Locke's Language Arts ends at 10:30 AM on the Wednesday template
-    And Locke's Typing starts at 10:30 AM on the Wednesday template
+    And the Weekdays plan is valid
+    And Locke's Language Arts ends at 10:30 AM on the Weekdays plan
+    And Locke's Typing starts at 10:30 AM on the Weekdays plan
     And Locke's Typing starts at 10:45 AM

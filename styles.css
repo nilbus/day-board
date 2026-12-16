@@ -952,6 +952,15 @@ body[data-view="ipad"] .ipad-screen { height: clamp(590px, calc(100dvh - 144px),
 .ptl-section-head h3 { font-size: 15px; }
 .ptl-template-note { margin: 8px 4px 0; font-size: 11.5px; line-height: 1.4; color: var(--muted); }
 .ptl-hint { margin: 7px 4px 0; font-size: 10.5px; line-height: 1.4; color: var(--muted); }
+.tpl-day-seg { overflow-x: auto; scrollbar-width: none; justify-content: flex-start; }
+.tpl-day-seg::-webkit-scrollbar { display: none; }
+.tpl-day-seg button { flex: none; white-space: nowrap; position: relative; }
+.tpl-day-seg button.is-today { padding-right: 13px; }
+.tpl-today-dot { position: absolute; top: 4px; right: 4px; width: 4px; height: 4px; border-radius: 50%; background: var(--red); }
+.recur-type-seg { margin-top: 2px; }
+.ord-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.ord-chip { flex: 1; min-width: 44px; padding: 8px 4px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--paper-2); font: inherit; font-size: 12px; font-weight: 700; color: var(--ink-2); cursor: pointer; }
+.ord-chip.active { background: var(--green-2); border-color: var(--green-2); color: #fff; }
 
 .ptl-wrap { position: relative; }
 .ptl-canvas { --ptl-gutter: 26px; --ptl-gap: 6px; position: relative; width: 100%; }
@@ -986,6 +995,9 @@ body[data-view="ipad"] .ipad-screen { height: clamp(590px, calc(100dvh - 144px),
 }
 .ptl-card.is-done { opacity: 0.56; box-shadow: none; background: rgba(255, 253, 248, 0.55); border-left-color: rgba(30, 42, 37, 0.25); cursor: pointer; }
 .ptl-card.is-active { box-shadow: 0 0 0 1.5px rgba(38, 90, 73, 0.24), 0 3px 8px rgba(34, 31, 22, 0.1); cursor: pointer; }
+.ptl-card.is-inherited { opacity: 0.68; box-shadow: none; border-style: dashed; filter: saturate(0.72); cursor: default; }
+.ptl-card.is-inherited .ptl-title { font-weight: 650; }
+.ptl-inherited-ic { color: var(--muted); opacity: 0.8; }
 .ptl-title { flex: 1; min-width: 0; font-size: 11.5px; font-weight: 750; letter-spacing: -0.012em; line-height: 1.15; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; padding-top: 1px; }
 .ptl-card.short .ptl-title { display: block; white-space: nowrap; text-overflow: ellipsis; -webkit-line-clamp: unset; }
 .ptl-card.tiny { padding-top: 2px; }
