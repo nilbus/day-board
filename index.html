@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1d2a24">
+  <title>Our Day — Clickable Mockup</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2716%27 fill=%27%23e38a5b%27/%3E%3Ccircle cx=%2732%27 cy=%2732%27 r=%279%27 fill=%27%232a1a0f%27/%3E%3Cg stroke=%27%232a1a0f%27 stroke-width=%274%27 stroke-linecap=%27round%27%3E%3Cpath d=%27M32 10v7M32 47v7M10 32h7M47 32h7M16 16l5 5M43 43l5 5M16 48l5-5M43 21l5-5%27/%3E%3C/g%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-view="both">
+  <header class="demo-bar" id="demoBar">
+    <div class="demo-brand">
+      <span class="demo-logo" id="demoLogo"></span>
+      <div class="demo-brand-text">
+        <strong>Our Day</strong>
+        <span>clickable mockup · not the real app yet</span>
+      </div>
+    </div>
+
+    <nav class="view-tabs" aria-label="Prototype view">
+      <button type="button" data-view-btn="both" aria-pressed="false">Both</button>
+      <button type="button" data-view-btn="ipad" aria-pressed="false">iPad</button>
+      <button type="button" data-view-btn="phone" aria-pressed="false">Phone</button>
+    </nav>
+
+    <div class="demo-clock" aria-label="Demo clock">
+      <button type="button" class="demo-chip" id="timeBackBtn" aria-label="Move demo clock back 5 minutes">−5m</button>
+      <span class="demo-clock-readout"><span class="demo-clock-label">Demo time</span><strong id="demoClockLabel">9:52 AM</strong></span>
+      <button type="button" class="demo-chip" id="timeFwdBtn" aria-label="Move demo clock forward 5 minutes">+5m</button>
+    </div>
+
+    <div class="demo-actions">
+      <button type="button" class="demo-btn" id="guideBtn">Try this</button>
+      <button type="button" class="demo-btn" id="resetBtn">Reset</button>
+    </div>
+  </header>
+
+  <main class="stage" id="stage">
+    <!-- FRIDGE iPAD -->
+    <section class="device-pane ipad-pane" aria-label="Fridge iPad mockup">
+      <div class="ipad-frame">
+        <span class="ipad-camera" aria-hidden="true"></span>
+        <div class="ipad-screen" id="ipadScreen" data-mode="homeschool">
+          <div class="ipad-topbar" id="ipadTopbar"></div>
+          <div class="ipad-main" id="ipadMain"></div>
+          <div class="toast-root ipad-toast-root" id="ipadToasts" aria-live="polite"></div>
+          <div class="screen-overlay" id="ipadOverlay"></div>
+        </div>
+      </div>
+      <p class="device-caption"><strong>Fridge iPad</strong> · Guided Access or Single App Mode · landscape · kids check off, tap ↑/↓, record feedback</p>
+    </section>
+
+    <!-- PARENT iPHONE -->
+    <section class="device-pane phone-pane" aria-label="Parent iPhone mockup">
+      <div class="phone-frame">
+        <span class="phone-island" aria-hidden="true"></span>
+        <div class="phone-screen" id="phoneScreen">
+          <div class="phone-statusbar" id="phoneStatusbar"></div>
+          <div class="phone-content" id="phoneContent"></div>
+          <nav class="phone-tabbar" id="phoneTabbar" aria-label="Phone app tabs"></nav>
+          <div class="phone-banners" id="phoneBanners" aria-live="polite"></div>
+          <div class="toast-root phone-toast-root" id="phoneToasts" aria-live="polite"></div>
+          <div class="screen-overlay" id="phoneOverlay"></div>
+          <span class="phone-home" aria-hidden="true"></span>
+        </div>
+      </div>
+      <p class="device-caption"><strong>Parent iPhone</strong> · both parents are admins · only the phone edits or switches modes</p>
+    </section>
+  </main>
+
+  <!-- DEMO GUIDE -->
+  <div class="global-modal" id="guideModal" hidden>
+    <div class="global-modal-card" role="dialog" aria-modal="true" aria-labelledby="guideTitle">
+      <button type="button" class="icon-btn global-close" id="guideCloseBtn" aria-label="Close guide"></button>
+      <span class="eyebrow">Family feedback guide</span>
+      <h2 id="guideTitle">Things to try in this mockup</h2>
+      <p class="guide-lead">This is a clickable HTML prototype. Everything is shared between the fake iPad and fake iPhone in this browser tab, and <strong>resets on refresh</strong>. Nothing is sent anywhere.</p>
+      <div class="guide-grid">
+        <div class="guide-item">
+          <span class="guide-num">1</span>
+          <div><strong>Close Locke’s gap</strong><p>On the iPad, Locke finished Math early. Tap the <em>↑ Close 8 min gap</em> strip above Language Arts. Then try the <em>↑ Start 15 min earlier</em> strip above Family Hike.</p></div>
+        </div>
+        <div class="guide-item">
+          <span class="guide-num">2</span>
+          <div><strong>Check something off</strong><p>Tap Ed’s Language Arts card (it’s in progress). Finishing early makes a gap with a ↑ arrow; finishing late makes a ↓ indicator. Try <em>+5m</em> in the top bar to move time and trigger start pushes.</p></div>
+        </div>
+        <div class="guide-item">
+          <span class="guide-num">3</span>
+          <div><strong>Switch the iPad to Chores</strong><p>On the phone’s Today tab, flip <em>Fridge iPad is showing</em> to Chores. On the iPad, Locke and Ed each get a chore column, with Anyone tasks centered below and a two-column Done section. Tap <em>Take</em> or <em>Done</em> and pick who did it.</p></div>
+        </div>
+        <div class="guide-item">
+          <span class="guide-num">4</span>
+          <div><strong>Leave verbal feedback</strong><p>Tap the <em>Feedback</em> button on the iPad, pick a name, then press and hold the big mic button. Release to send. Check the phone’s Inbox tab to play it and copy the transcript.</p></div>
+        </div>
+        <div class="guide-item">
+          <span class="guide-num">5</span>
+          <div><strong>Retime a block on the phone</strong><p>Tap any block in the phone’s Today list. Use − / + to change its start or duration and watch the live preview of everything that will move. Applying it pushes a “timing changed” alert with Undo.</p></div>
+        </div>
+        <div class="guide-item">
+          <span class="guide-num">6</span>
+          <div><strong>Try the quick shift & template</strong><p>Use the quick-shift chips on Today. Tick <em>Also update Wednesday template</em> to see how a change can flow into future weeks; or edit directly in the Template tab.</p></div>
+        </div>
+      </div>
+      <div class="guide-note">
+        <strong>Mockup shortcuts:</strong> microphone audio is real when your browser allows it; transcripts are simulated on this page (the real app will use on-device Speech). Names, subjects, and times are sample data.
+      </div>
+      <div class="global-modal-actions">
+        <button type="button" class="btn btn-primary" id="guideDoneBtn">Got it — let’s try</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="engine.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
