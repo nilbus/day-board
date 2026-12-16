@@ -642,6 +642,8 @@
   function choreDoneColumn(c) {
     if (c.doneBy === 'ed') return 'ed';
     if (c.doneBy === 'locke') return 'locke';
+    if (c.doneBy === 'mom') return 'mom';
+    if (c.doneBy === 'dad') return 'dad';
     return null;
   }
 
@@ -655,8 +657,9 @@
 
     const activeBy = { locke: [], ed: [], anyone: [] };
     open.forEach((c) => { activeBy[choreActiveColumn(c)].push(c); });
-    const doneBy = { locke: [], ed: [] };
+    const doneBy = { locke: [], ed: [], mom: [], dad: [] };
     done.forEach((c) => { const col = choreDoneColumn(c); if (col) doneBy[col].push(c); });
+    const parentDoneCols = ['mom', 'dad'].filter((p) => doneBy[p].length);
 
     const activeCardHtml = (c) => {
       const isPool = c.assignee === 'anyone' && !c.claimedBy;
@@ -689,6 +692,11 @@
       <div class="chore-stack">
         ${items.length ? items.map(render).join('') : `<div class="chore-empty-col">${esc(emptyText)}</div>`}
       </div>`;
+    const parentDoneHtml = parentDoneCols.map((p) => `
+          <section class="chore-column" aria-label="Chores ${personName(p)} finished">
+            <div class="chore-col-head ${p}"><span class="lane-dot"></span><span>${personName(p)}</span><span class="col-sub">${doneBy[p].length} done</span></div>
+            ${stackHtml(doneBy[p], doneCardHtml, '')}
+          </section>`).join('');
 
     const anyoneCount = activeBy.anyone.length;
     const totalOpen = open.length;
@@ -699,7 +707,7 @@
         <div class="chores-hero">
           <div>
             <h2>Chores</h2>
-            <p>Rolling list — no reset. Assigned chores sit under each kid; Anyone tasks are centered below. Parents clear from the phone.</p>
+            <p>Rolling list — no reset. Assigned chores sit under each kid; Anyone tasks are centered below. Done credits the kid or parent who finished it; parents clear from the phone.</p>
           </div>
           <div class="chores-stats">
             <div class="chores-stat"><strong>${totalOpen}</strong><span>To do</span></div>
@@ -737,6 +745,7 @@
             ${stackHtml(doneBy.ed, doneCardHtml, 'Nothing done by Ed yet')}
           </section>
         </div>
+        ${parentDoneCols.length ? `<div class="chore-columns done-columns parent-done-columns ${parentDoneCols.length === 1 ? 'single' : ''}">${parentDoneHtml}</div>` : ''}
       </div>`;
     const wrap = main.querySelector('.chores-wrap');
     if (wrap && preserveScroll && prevScroll) wrap.scrollTop = prevScroll;
@@ -1006,10 +1015,9 @@
             <button type="button" class="icon-btn modal-close" data-overlay-action="close" aria-label="Close">${ic('x', 16)}</button>
             <span class="eyebrow" style="display:block;font-size:10.5px;font-weight:750;letter-spacing:.09em;text-transform:uppercase;color:var(--peach);margin-bottom:6px">${esc(c.title)}</span>
             <h2>${s.action === 'take' ? 'Who’s taking this?' : 'Who did it?'}</h2>
-            <p class="modal-sub">${s.action === 'take' ? 'Their name shows on the card so nobody starts the same job twice.' : 'Credit goes to whoever finished it — and it can be undone until a parent clears it.'}</p>
+            <p class="modal-sub">${s.action === 'take' ? 'Their name shows on the card so nobody starts the same job twice.' : 'Credit goes to whoever finished it — kids or a parent — and it can be undone until a parent clears it.'}</p>
             <div class="actor-options">
-              <button type="button" class="actor-btn" data-overlay-action="chore-actor" data-actor="locke" data-action="${s.action}" data-id="${c.id}">${avatar('locke', 42)}<span>Locke</span></button>
-              <button type="button" class="actor-btn" data-overlay-action="chore-actor" data-actor="ed" data-action="${s.action}" data-id="${c.id}">${avatar('ed', 42)}<span>Ed</span></button>
+              ${(s.action === 'take' ? ['locke', 'ed'] : ['locke', 'ed', 'mom', 'dad']).map((actor) => `<button type="button" class="actor-btn" data-overlay-action="chore-actor" data-actor="${actor}" data-action="${s.action}" data-id="${c.id}">${avatar(actor, 42)}<span>${esc(personName(actor))}</span></button>`).join('')}
             </div>
             <button type="button" class="btn btn-ghost fb-cancel" data-overlay-action="close">Cancel</button>
           </div>
@@ -1263,11 +1271,13 @@
   function choreDone(id, actor) {
     const c = state.chores.find((x) => x.id === id);
     if (!c || c.status !== 'open') return;
+    const who = actor || c.claimedBy || (c.assignee !== 'anyone' ? c.assignee : null);
+    if (!who) return;
     c.previous = {
       assignee: c.assignee, claimedBy: c.claimedBy, claimedAt: c.claimedAt, claimedDay: c.claimedDay
     };
     c.status = 'done';
-    c.doneBy = actor || c.claimedBy || (c.assignee !== 'anyone' ? c.assignee : 'parent');
+    c.doneBy = who;
     c.doneAt = state.simNow;
     c.doneDay = 'today';
     logActivity({ actor: personName(c.doneBy), kind: 'chore', text: `Finished “${c.title}”` });
@@ -1802,6 +1812,8 @@
     const a = String(actor || '').toLowerCase();
     if (a === 'locke') return 'locke';
     if (a === 'ed') return 'ed';
+    if (a === 'mom') return 'mom';
+    if (a === 'dad') return 'dad';
     if (a === 'parent') return 'parent';
     return 'family';
   }
@@ -2496,7 +2508,7 @@
       if (!n) return;
       phoneModal = {
         type: 'confirm', title: 'Clear completed chores?',
-        body: `${n} done chore${n === 1 ? '' : 's'} will be removed from the rolling list for good. Kids can’t undo after this.`,
+        body: `${n} done chore${n === 1 ? '' : 's'} will be removed from the rolling list for good. Nobody can undo after this.`,
         confirmLabel: `Clear ${n} done`, danger: true, confirmAction: 'clear-done'
       };
       renderPhoneOverlay();
@@ -2629,7 +2641,7 @@
           logActivity({ actor: 'Parent', kind: 'chore', text: `Cleared ${n} completed chore${n === 1 ? '' : 's'}` });
           refreshPhone({ keepScroll: true });
           if (state.ipadMode === 'chores') renderIpad({ followNow: false });
-          showPhoneToast(`Cleared ${n} completed chore${n === 1 ? '' : 's'} · kids can no longer undo them`);
+          showPhoneToast(`Cleared ${n} completed chore${n === 1 ? '' : 's'} · no longer undoable`);
         } else if (what === 'clear-all') {
           const n = state.chores.length;
           state.chores = [];
@@ -2744,10 +2756,6 @@
       if (actionType === 'take') {
         if (c.claimedBy) return;
         openIpadModal({ type: 'chore-actor', action: 'take', choreId: id });
-      } else if (c.claimedBy) {
-        choreDone(id, c.claimedBy);
-      } else if (c.assignee === 'locke' || c.assignee === 'ed') {
-        choreDone(id, c.assignee);
       } else {
         openIpadModal({ type: 'chore-actor', action: 'done', choreId: id });
       }

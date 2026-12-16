@@ -18,6 +18,8 @@
   const PEOPLE = {
     locke: { id: 'locke', name: 'Locke', color: '#D2614C', soft: '#FBE7E1', ink: '#8C3525' },
     ed: { id: 'ed', name: 'Ed', color: '#2F7D8C', soft: '#E2F1F3', ink: '#1B5662' },
+    mom: { id: 'mom', name: 'Mom', color: '#9A5F7E', soft: '#F5E7EE', ink: '#6D3C56' },
+    dad: { id: 'dad', name: 'Dad', color: '#526F91', soft: '#E7EEF5', ink: '#344D6B' },
     parent: { id: 'parent', name: 'Parent', color: '#2F5D4B', soft: '#E4EFEA', ink: '#1E4033' },
     family: { id: 'family', name: 'Family', color: '#9A6D2F', soft: '#F5EBD9', ink: '#6B4A1B' }
   };
