@@ -5,8 +5,8 @@
 (function (global) {
   'use strict';
 
-  const DAY_START = 8 * 60 + 45; // 8:45 AM
-  const DAY_END = 19 * 60; // 7:00 PM — room for shifted Star Wars and flow cascades
+  const DAY_START = 8 * 60; // 8:00 AM
+  const DAY_END = 20 * 60; // 8:00 PM — room for shifted Star Wars and flow cascades
   const LANES = ['locke', 'ed'];
   const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'];
   const WEEKDAY_LABELS = {

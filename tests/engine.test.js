@@ -362,7 +362,11 @@ function t(blocks, id) { const b = block(blocks, id); return [b.start, b.start +
   const past = E.applyFlowEdit(d.todayBlocks, 'ed-duolingo', { start: 540 }, { simNow: d.simNow });
   assert.equal(past.ok, false);
 
-  const overflow = E.applyFlowEdit(d.todayBlocks, 'starwars', { start: 1080 }, { simNow: d.simNow });
+  assert.equal(E.DAY_START, 8 * 60);
+  assert.equal(E.DAY_END, 20 * 60);
+  const atDayEnd = E.applyFlowEdit(d.todayBlocks, 'starwars', { start: 18 * 60 }, { simNow: d.simNow });
+  assert.equal(atDayEnd.ok, true);
+  const overflow = E.applyFlowEdit(d.todayBlocks, 'starwars', { start: 18 * 60 + 15 }, { simNow: d.simNow });
   assert.equal(overflow.ok, false);
   assert.equal(overflow.invalidReason, 'overflow');
 

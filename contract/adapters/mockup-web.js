@@ -49,8 +49,8 @@ function parseTimeText(text) {
   return hour * 60 + minute;
 }
 
-/** Parse short 12-hour clock like "9:20" or "1:00" into minutes within the 8:45 AM–7:00 PM day. */
-function parseClockShort(hhmm) {
+/** Parse short 12-hour clock like "9:20" or "1:00" into minutes within the 8:00 AM–8:00 PM day. */
+function parseClockShort(hhmm, after = null) {
   const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm).trim());
   if (!m) throw new Error(`Cannot parse clock "${hhmm}"`);
   const h = Number(m[1]);
@@ -60,7 +60,11 @@ function parseClockShort(hhmm) {
   else if (h >= 8 && h <= 11) hour = h;
   else if (h >= 1 && h <= 7) hour = h + 12;
   else throw new Error(`Cannot infer AM/PM for "${hhmm}"`);
-  return hour * 60 + mm;
+  let minutes = hour * 60 + mm;
+  // 8 is both the first and last hour of the 8 AM–8 PM day; pick the occurrence
+  // that follows the range/block start when the short clock is ambiguous.
+  if (after != null && minutes < after - 0.001) minutes += 12 * 60;
+  return minutes;
 }
 
 function parseHourLabelAbsolute(text) {
@@ -73,7 +77,7 @@ function parseHourLabelAbsolute(text) {
     if (h === 12) h = 0;
     if (mer === 'PM') h += 12;
   } else {
-    // Phone timeline labels hours without AM/PM: 9, 10, 11, 12, 1…7
+    // Phone timeline labels hours without AM/PM: 8, 9, 10, 11, 12, 1…8
     if (h === 12) h = 12;
     else if (h >= 8 && h <= 11) h = h;
     else if (h >= 1 && h <= 7) h += 12;
@@ -85,7 +89,8 @@ function parseHourLabelAbsolute(text) {
 function parseRangeText(text) {
   const m = /(\d{1,2}:\d{2})\s*[–—-]\s*(\d{1,2}:\d{2})/.exec(String(text));
   if (!m) return null;
-  return { start: parseClockShort(m[1]), end: parseClockShort(m[2]), startText: m[1], endText: m[2] };
+  const start = parseClockShort(m[1]);
+  return { start, end: parseClockShort(m[2], start), startText: m[1], endText: m[2] };
 }
 
 function parseDurationText(text) {
@@ -254,7 +259,7 @@ class MockupWebAdapter {
     await sleep(90);
     const now = await this.clockMinutes();
     if (now !== atMinutes) {
-      throw new Error(`Demo clock is ${fmtTime(now)}, expected ${fmtTime(atMinutes)} (the demo clock is bounded to 9:00 AM–7:00 PM)`);
+      throw new Error(`Demo clock is ${fmtTime(now)}, expected ${fmtTime(atMinutes)} (the demo clock is bounded to 8:00 AM–8:00 PM)`);
     }
     return now;
   }
@@ -627,7 +632,7 @@ class MockupWebAdapter {
       }
     }
     for (const b of blocks) {
-      if (b.end > 19 * 60 + 0.5 || b.start < 0) return false;
+      if (b.end > 20 * 60 + 0.5 || b.start < 0) return false;
     }
     return true;
   }
