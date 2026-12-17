@@ -13,23 +13,24 @@ Every agent working in this repository follows these rules. They make the Contra
 3. **Never weaken the Contract to make code pass.** Do not delete/edit obligations or existing
    scenario steps/tags/assertions to match what the code currently does. Do not change expected
    values just to get green.
-4. **Changes to the Contract or existing scenarios require explicit human approval.**
-   - If a feature needs new or changed behavior, propose the exact `CONTRACT.md` diff and scenario
-     change in chat and wait for the human to explicitly approve it.
-   - Only after explicit approval, make the Contract/scenario change (prefer its own commit,
-     separate from implementation).
+4. **Changes to the Contract or existing scenarios must be directed by a human.**
+   - A human request or direction is sufficient approval; the human does not need to review the exact
+     diff line by line. Summarize what changed after implementing.
+   - Implement the human-directed Contract/scenario change (prefer its own commit, separate from
+     implementation).
    - Every commit that touches `CONTRACT.md` or modifies/removes an existing scenario must carry
      the trailer:
 
      ```text
-     Contract-Approved-By: <human name>
+     Contract-Approved-By: <human name> — "<quoted request or direction>"
      ```
 
-     Never add that trailer without the human's explicit approval. The `commit-msg` hook verifies it.
+     Quote or accurately paraphrase the human's direction; never invent one. The `commit-msg` hook
+     verifies the trailer is present.
    - New scenarios for existing obligations may be added without new obligation text; new or changed
-     requirement wording always needs approval.
+     requirement wording needs a human-directed change.
 5. **Rule 28 for live bugs:** when a bug is found in live code, add the missing obligation/scenario
-   first (with human approval for Contract wording), make it fail, then fix the code.
+   first (with human-directed Contract wording), make it fail, then fix the code.
 6. **The mock gains no features to satisfy tests.** Tests must observe real behavior. Do not modify
    the mock app to add test-only features or fake coverage; report unfulfilled/declared capabilities
    honestly.
@@ -50,7 +51,7 @@ Every agent working in this repository follows these rules. They make the Contra
   `CONTRACT_COVERAGE.md`, and verifies coverage is current. Add `--require-committed-coverage`
   (used by the hook) to fail if the generated coverage report is not committed.
 
-- **Do not use `--no-verify`.** If a hook fails, fix the cause (or get human approval and add the
+- **Do not use `--no-verify`.** If a hook fails, fix the cause (or record the human direction in the
   approval trailer for a legitimate Contract change).
 - Install/update hooks once per clone with `bin/install-hooks`.
 

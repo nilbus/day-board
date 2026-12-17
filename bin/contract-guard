@@ -8,8 +8,8 @@
  *   bin/contract-guard --commit-msg <path-to-commit-message>
  *
  * Protects:
- *   - CONTRACT.md changes require an explicit human approval trailer:
- *       Contract-Approved-By: <name>
+ *   - CONTRACT.md changes require a human-directed change record trailer:
+ *       Contract-Approved-By: <name> — "<quoted request or direction>"
  *   - Existing Gherkin scenario blocks (tags, steps, expected values) in
  *     contract/features/*.feature cannot be modified or removed without the
  *     same approval trailer. New scenarios may be added freely.
@@ -129,13 +129,13 @@ function main() {
       if (removed.length > 0 && !approved) {
         problems.push(
           `CONTRACT.md removes obligation ID(s) ${removed.join(', ')}. ` +
-          'Contract changes need explicit human approval and a "Contract-Approved-By: <name>" trailer.'
+          'Contract changes must be human-directed and need a "Contract-Approved-By: <name> — <quoted request>" trailer.'
         );
       }
       if (!approved) {
         problems.push(
-          'CONTRACT.md was changed without a "Contract-Approved-By: <name>" trailer. ' +
-          'Get explicit human approval and record it in the commit message.'
+          'CONTRACT.md was changed without a "Contract-Approved-By: <name> — <quoted request>" trailer. ' +
+          'Record the human direction that requested the change in the commit message.'
         );
       }
     }
@@ -163,13 +163,13 @@ function main() {
       if (removed.length) {
         problems.push(
           `${file}: existing scenario(s) removed: ${removed.map((k) => `"${k.split('::')[1]}"`).join(', ')}. ` +
-          'Modifying/removing existing scenarios needs explicit human approval and a "Contract-Approved-By: <name>" trailer.'
+          'Modifying/removing existing scenarios must be human-directed and needs a "Contract-Approved-By: <name> — <quoted request>" trailer.'
         );
       }
       if (modified.length) {
         problems.push(
           `${file}: existing scenario(s) modified: ${modified.map((k) => `"${k.split('::')[1]}"`).join(', ')}. ` +
-          'Modifying existing scenarios needs explicit human approval and a "Contract-Approved-By: <name>" trailer.'
+          'Modifying existing scenarios must be human-directed and needs a "Contract-Approved-By: <name> — <quoted request>" trailer.'
         );
       }
     }
@@ -178,14 +178,14 @@ function main() {
   if (problems.length > 0) {
     console.error('\n✗ Contract guard blocked this commit:\n');
     for (const problem of problems) console.error(`  - ${problem}`);
-    console.error('\nNew scenarios for existing obligations may be added freely without approval.');
-    console.error('For approved Contract/scenario changes, add to the commit message:');
-    console.error('  Contract-Approved-By: <human name>');
+    console.error('\nNew scenarios for existing obligations may be added freely.');
+    console.error('For human-directed Contract/scenario changes, add to the commit message:');
+    console.error('  Contract-Approved-By: <human name> — "<quoted request or direction>"');
     process.exit(1);
   }
 
   console.log(approved && (contractChanged || changedFeatureFiles.length)
-    ? '✓ Contract guard: approved Contract/scenario change'
+    ? '✓ Contract guard: human-directed Contract/scenario change recorded'
     : '✓ Contract guard: no protected Contract/scenario changes');
 }
 
