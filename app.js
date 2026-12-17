@@ -2050,7 +2050,7 @@
   /* ---------- Phone overlays ---------- */
 
   function findFreeSlot(blocks, lane, duration, from, template) {
-    const startFloor = template ? 9 * 60 : Math.max(ceil5(state.simNow), 9 * 60);
+    const startFloor = template ? E.DAY_START : Math.max(ceil5(state.simNow), E.DAY_START);
     const maxStart = 20 * 60;
     const shared = E.getShared(blocks);
     for (let s = startFloor; s + duration <= maxStart; s += 5) {
@@ -3478,7 +3478,7 @@
 
   function advanceTime(delta) {
     const oldNow = state.simNow;
-    const newNow = Math.max(9 * 60, Math.min(19 * 60, oldNow + delta));
+    const newNow = Math.max(E.DAY_START, Math.min(E.DAY_END, oldNow + delta));
     if (newNow === oldNow) return;
     state.simNow = newNow;
     let crossedStart = false;
