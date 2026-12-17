@@ -130,7 +130,7 @@ Feature: Parent timeline drag and resize flow
     Then the operation is refused
     When the parent resizes the Everyone event Star Wars to 10 minutes
     Then the operation is refused
-    When the parent drags the Everyone event Star Wars to 6:00 PM
+    When the parent drags the Everyone event Star Wars to 6:15 PM
     Then the operation is refused
     And the refusal reason is "overflow"
 

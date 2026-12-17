@@ -123,7 +123,7 @@ These words are the system metaphor. Use them in UI copy, tests, issues, and cod
 | FLOW-8 | **Resize flow runs both ways.** Growing an event pushes later events the same way a drag does. Shrinking a flexible lane event pulls following lane-only blocks earlier up to the next barrier; shrinking a flexible Everyone event pulls both lanes' following blocks and the shared segment earlier up to the next fixed barrier, leaving slack at that barrier. |
 | FLOW-9 | **Legacy off-grid times remain until touched.** Existing off-grid starts/durations (for example 9:20, 10:10, 10:55, or 50-minute blocks) remain unchanged by other edits and stay until that event is interacted with. |
 | FLOW-10 | **Weekdays and day plans use the same flow rules.** Drag/resize on the Weekdays plan applies the same flow rules without active/past locks and leaves today untouched. Drag/resize on a day tab applies the same rules to that date's day-specific events, and the resolved day plan updates around the inherited Weekdays blocks. |
-| FLOW-11 | **Day bounds are enforced.** The schedule has a bounded day (7:00 PM in the sample day); an edit that would push any block past the end of the day is refused rather than dropping blocks. |
+| FLOW-11 | **Day bounds are enforced.** The schedule has a bounded day (8:00 AM–8:00 PM in the sample day); an edit that would push any block past the end of the day is refused rather than dropping blocks. |
 | FLOW-12 | **Day-specific events flow inherited Weekdays blocks.** On a Monday–Friday day plan, adding, dragging, resizing, or editing a day-specific event reorganizes inherited flexible Weekdays blocks around it using the same lane and Everyone cascade rules; inherited pins stay fixed barriers and conflicts with them are refused. The resolved day plan previews live while a day-specific event is adjusted, and inherited blocks cannot be dragged or resized from a day tab. |
 
 ## 8. Chores
@@ -199,7 +199,7 @@ These answers changed during the session; the later resolution governs the Contr
    indirectly by it flow around Everyone events and pins without moving those barriers. Dragging an Everyone event
    is collision-only (only overlapped events move); shrinking pulls following events up to the next barrier.
 7. **15-minute grid.** Existing off-grid times stay until touched; starts and durations snap to 15 minutes on
-   interaction. Day end was extended to 7:00 PM in the sample day to fit cascades.
+   interaction. The sample day runs 8:00 AM–8:00 PM, with day end extended to 8:00 PM to fit cascades.
 8. **Chores undo and parent completions.** Initially kids undo "today" only, then clarified: no day boundary — kids
    can undo anything still on the list until a parent clears it. Post-compaction added Mom/Dad completion labels and
    conditional parent done lists.
