@@ -47,9 +47,9 @@ These words are the system metaphor. Use them in UI copy, tests, issues, and cod
 
 | ID | Capability |
 |---|---|
-| PRD-1 | **Private family tool.** v1 serves one household: two parent accounts (Mom and Dad) administer one shared family plan, and two children (Locke, 10, and Ed, 13) use the fridge display. No multi-tenant accounts, billing, public signup, onboarding product, or extra account roles in v1. |
-| PRD-2 | **Roles and editing boundary.** Either parent can edit or shift the schedule, switch iPad modes, manage chores, and act on feedback from their phone. Children do not edit the schedule, templates, or settings from the iPad. The iPad is a display and check-off surface with gap/late controls, feedback capture, and chores check-off. |
-| PRD-3 | **Family v1 content.** The family uses the names Locke and Ed for the kids and Mom and Dad for the parents. Blocks are simple titles such as Math, Language Arts, Personal Reading, Handwriting, Typing, Scripture Study, Piano, Duolingo, Play Outside, Family Hike, Lunch, and Star Wars (2 hours). Pinned anchors (for example Piano and Scripture Study) stay at their clock times. |
+| PRD-1 | **Private family tool.** v1 serves one household: two parent-app accounts — **Admin** (the developer/me) and **Parent** (the other parent/my wife) — administer one shared family plan, and two children (Locke, 10, and Ed, 13) use the fridge display. The native iPhone app is built in either Admin or Parent mode (a compile-time choice); the mockup shows the Admin view. No multi-tenant accounts, billing, public signup, onboarding product, or extra account roles in v1. |
+| PRD-2 | **Roles and editing boundary.** Both the Admin and Parent accounts can edit or shift the schedule, switch iPad modes, manage chores, give feedback from their phone, and act on feedback in the shared Inbox. An iPhone build fixes its role at compile time (Admin or Parent), so the phone has no in-app role switch; the mockup shows the Admin view. Children do not edit the schedule, templates, or settings from the iPad. The iPad is a display and check-off surface with gap/late controls, feedback capture, and chores check-off. |
+| PRD-3 | **Family v1 content.** The family uses the names Locke and Ed for the kids and Mom and Dad for the two parents who hold the Admin and Parent accounts (Admin is Dad; Parent is Mom). Blocks are simple titles such as Math, Language Arts, Personal Reading, Handwriting, Typing, Scripture Study, Piano, Duolingo, Play Outside, Family Hike, Lunch, and Star Wars (2 hours). Pinned anchors (for example Piano and Scripture Study) stay at their clock times. |
 | PRD-4 | **v1 is done when...** The family runs one full school week of real use including a disrupted day: at least one family shift, one ↑/↓ timing change, one chore claim/done, and one feedback note, with overnight hardware sleep/wake working on the actual iPad (target: returns straight to the app without a lock screen; a lock-screen swipe/passcode is the accepted fallback) and no terminal or manual fixes. |
 | PRD-5 | **Out of scope for v1.** No lesson/curriculum notes, per-child notes, links, files, or videos; no grades or attendance; no rewards or points; no meal planning; no external calendar sync; no analytics; no Android; no recurrence beyond weekly, every-N-weeks, or nth-weekday patterns (no multi-day rules or per-occurrence exceptions); no chore/todo notifications; no third-party AI; no multi-tenant, onboarding, or billing. Fixed classes/appointments are added manually as pinned blocks. Future-dated one-off events and weekly/every-N-weeks/nth-weekday recurrence are in scope. |
 | PRD-6 | **Target platforms and portability.** v1 targets native iPadOS and iOS companion apps. This Contract describes capabilities that must hold on any future port, not how the current prototype or native apps are built. |
@@ -140,15 +140,16 @@ These words are the system metaphor. Use them in UI copy, tests, issues, and cod
 
 | ID | Capability |
 |---|---|
-| FB-1 | **Capture verbal feedback at the iPad.** A persistent Feedback button starts: pick a speaker (Locke, Ed, Parent, or Family) → press and hold the microphone to record → release to send (slide off to cancel, 60-second cap). The note records real audio plus an on-device transcript with no third-party AI and carries the speaker, date, time, current mode, and active-block context. Audio is removed from the iPad after upload. |
-| FB-2 | **Shared parent Inbox.** Both parents can open the Feedback Inbox and act on notes; a new note pushes only to the developer parent's phone (per-account notification settings), while the other parent sees an unread badge. Opening marks notes read. Each note shows speaker, time, mode/active-block context, transcript, audio playback, one-tap Copy transcript (with selected-text fallback if clipboard is blocked), triage status (New / Planned / Done / Dismissed), and Delete; notes stay until manually deleted. |
+| FB-1 | **Capture verbal feedback at the iPad.** A persistent Feedback button starts: pick a speaker (Locke, Ed, Mom, or Dad) → press and hold the microphone to record → release to send (slide off to cancel, 60-second cap). The note records real audio plus an on-device transcript with no third-party AI and carries the speaker, date, time, current mode, and active-block context. Audio is removed from the iPad after upload. |
+| FB-2 | **Shared parent Inbox.** Admin and Parent can both open the Feedback Inbox and act on notes. A new note notifies only Admin's phone (per-account notification settings), and only Admin's Inbox tab shows an unread badge; Parent never gets a feedback notification or unread badge. Opening the Inbox as Admin marks notes read and clears Admin's unread badge; Parent opening the Inbox leaves Admin's unread state unchanged. Each note shows speaker, time, mode/active-block context, transcript, audio playback, one-tap Copy transcript (with selected-text fallback if clipboard is blocked), triage status (New / Planned / Done / Dismissed), and Delete; notes stay until manually deleted. |
 | FB-3 | **Delete feedback is undoable.** Deleting a feedback note can be undone from the toast and from the Activity log. |
+| FB-4 | **Feedback from the parent app.** The parent app has a persistent Feedback button for both Admin and Parent modes. It uses the same press-and-hold record, release to send, slide-off cancel, 60-second cap, on-device transcript, date/time/mode/active-block context, and audio removal after upload as the iPad. A note recorded in the parent app is attributed to that parent's speaker name: Dad in Admin mode and Mom in Parent mode. |
 
 ## 10. Notifications, undo, and activity history
 
 | ID | Capability |
 |---|---|
-| NOTIF-1 | **Parent push notifications.** Both parents get a push for every block start, every block completion, every shared-event completion, and every iPad ↑/↓ timing change (with an Undo action, so a shift never happens silently). New feedback pushes only to the developer parent. Nothing is pushed for chores or todos. |
+| NOTIF-1 | **Parent push notifications.** Admin and Parent both get a push for every block start, every block completion, every shared-event completion, and every iPad ↑/↓ timing change (with an Undo action, so a shift never happens silently). New feedback pushes only to Admin. Nothing is pushed for chores or todos. |
 | UNDO-1 | **Kids can undo timing shifts and chores on the iPad.** Every ↑/↓ on the iPad shows a brief Undo chip, and an Undo history sheet lists the timing changes made on the iPad today so kids can reverse any of them. Kids can undo/reopen or release chores until cleared. |
 | UNDO-2 | **Parents can undo anything.** Parents can undo any timing change — including phone-made edits — from the phone/30-day Activity log, can undo chores including Mom/Dad completions, and can undo deleted feedback. Phone quick offsets and drag/resize edits offer Undo. |
 | LOG-1 | **30-day activity log.** The app records planned vs actual times, completions, skips, undos, shifts, chore completions, and feedback deletions for 30 days. The parent phone's More area exposes notification rules and the Activity log, where today's timing edits and deleted feedback can be undone. |
@@ -205,8 +206,12 @@ These answers changed during the session; the later resolution governs the Contr
 9. **iPad deployment.** Initially Guided Access; final preference is free Single App Mode via Apple Configurator with
    the top Sleep/Wake button allowed (Guided Access remains for development). If lock-screen swipe/passcode appears on
    wake, that is the accepted fallback; in-app blackout is an optional alternative.
-10. **Feedback privacy and timing pushes.** Both parents see the Inbox; only the developer parent gets new-feedback
-    pushes. Both parents get pushes for starts, completions, shared completions, and iPad ↑/↓ timing changes.
+10. **Roles, feedback privacy, and timing pushes.** The two parent-app accounts are Admin (the developer/me, Dad) and
+    Parent (the other parent/my wife, Mom). Both can give feedback from the iPad (picking Locke, Ed, Mom, or Dad) and from
+    the parent app (Dad in Admin mode, Mom in Parent mode), and both can open and act on the shared Inbox. Both get pushes
+    for starts, completions, shared completions, and iPad ↑/↓ timing changes. Only Admin gets new-feedback pushes and an
+    unread badge on the Inbox tab; the mockup shows the Admin phone view, while a native iPhone build selects Admin or
+    Parent mode at compile time.
 11. **Ahead-of-time edits.** Resolved to: any remaining block earlier today, plus weekday template edits; no per-date
     future overrides in v1.
 12. **Current implementation status.** The repository holds the clickable HTML mockup built for family feedback, not
@@ -258,3 +263,6 @@ These answers changed during the session; the later resolution governs the Contr
   template tabs from today across seven days, added read-only inheritance, day-specific flow preview, source-aware
   also-update from Today, and future-dated one-off/recurring events (weekly, every N weeks, nth weekday); added
   `SCHED-7`–`SCHED-9`, `FLOW-12`, and executable `day-plans.feature` scenarios.
+- **2026-12-16** — Added parent-app feedback capture (`FB-4`); replaced feedback speakers with Locke, Ed, Mom, and Dad;
+  clarified Admin (developer/me) and Parent (my wife) roles, with only Admin notified of new feedback and holding the
+  Inbox unread badge; noted the native iPhone Admin/Parent compile-time mode and the mockup's Admin view.
