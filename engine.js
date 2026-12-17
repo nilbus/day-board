@@ -277,7 +277,7 @@
         meta: 'On-device transcript'
       },
       {
-        id: 'f3', speaker: 'family', mode: 'homeschool', day: 'monday', time: 1180, status: 'done', read: true,
+        id: 'f3', speaker: 'dad', mode: 'homeschool', day: 'monday', time: 1180, status: 'done', read: true,
         transcript: "It would help if the family hike waited until both lanes were free — and showed an up arrow when we could all go earlier.",
         context: 'Homeschool · Afternoon planning', duration: 8, simulated: false, audioKey: null,
         meta: 'On-device transcript'

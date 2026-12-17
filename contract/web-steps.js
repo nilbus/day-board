@@ -419,11 +419,11 @@ module.exports = function registerWebSteps(define) {
     assert.ok(toasts.some((t) => t.action === 'Undo' || /Undo/.test(t.text)), 'expected an Undo toast on the phone');
   });
 
-  define(/^the phone shows a new-feedback notification from (Locke|Ed|Parent|Family) marked only for the developer parent$/, async (world, speaker) => {
+  define(/^the phone shows a new-feedback notification from (Locke|Ed|Mom|Dad) marked only for Admin$/, async (world, speaker) => {
     const banners = await world.adapter.phoneBanners();
     const b = banners.find((x) => x.title === `New feedback from ${speaker}`);
     assert.ok(b, `expected New feedback from ${speaker} banner`);
-    assert.ok(/Only you get feedback pings/.test(b.footer), `feedback push footer (got "${b.footer}")`);
+    assert.ok(/Only Admin gets feedback pings/.test(b.footer), `feedback push footer (got "${b.footer}")`);
   });
 
   /* ----------------------------- Drag / resize / gestures ----------------------------- */
@@ -736,21 +736,59 @@ module.exports = function registerWebSteps(define) {
     await world.adapter.openFeedbackOnIpad();
   });
 
-  define(/^the feedback speaker picker offers Locke, Ed, Parent, and Family$/, async (world) => {
+  define(/^the feedback speaker picker offers Locke, Ed, Mom, and Dad$/, async (world) => {
     const picker = await world.adapter.feedbackPickerInfo();
     assert.equal(picker.open, true, 'speaker picker should open');
-    assert.deepEqual(picker.speakers.map((s) => s.speaker), ['locke', 'ed', 'parent', 'family']);
-    for (const label of ['Locke', 'Ed', 'Parent', 'Family']) {
+    assert.deepEqual(picker.speakers.map((s) => s.speaker), ['locke', 'ed', 'mom', 'dad']);
+    for (const label of ['Locke', 'Ed', 'Mom', 'Dad']) {
       assert.ok(picker.speakers.some((s) => s.label.includes(label)), `picker should offer ${label}`);
     }
   });
 
-  define(/^(Locke|Ed|Parent|Family) is chosen and the mic is held and released$/, async (world, speaker) => {
+  define(/^(Locke|Ed|Mom|Dad) is chosen and the mic is held and released$/, async (world, speaker) => {
     world.lastResult = await world.adapter.recordFeedback({ speaker: speaker.toLowerCase(), holdMs: 750 });
   });
 
-  define(/^(Locke|Ed|Parent|Family) is chosen and the mic is held, slid off, and released$/, async (world, speaker) => {
+  define(/^(Locke|Ed|Mom|Dad) is chosen and the mic is held, slid off, and released$/, async (world, speaker) => {
     world.lastResult = await world.adapter.recordFeedback({ speaker: speaker.toLowerCase(), holdMs: 500, cancelSlide: true });
+  });
+
+  define(/^the phone shows the Admin view$/, async (world) => {
+    const role = await world.adapter.phoneRoleState();
+    assert.equal(role.role, 'admin', `phone should show Admin view (got ${JSON.stringify(role)})`);
+    assert.ok(/Admin/.test(role.label || ''), `role label should show Admin (got "${role.label}")`);
+  });
+
+  define(/^the parent app has a persistent Feedback button$/, async (world) => {
+    const info = await world.adapter.phoneFeedbackButtonInfo();
+    assert.equal(info.present, true, 'parent app should have a Feedback button');
+    assert.equal(info.visible, true, 'Feedback button should be visible');
+    assert.ok(/Feedback/.test(info.label || ''), `Feedback button label (got "${info.label}")`);
+    assert.equal(info.persistentAcrossTabs, true, 'Feedback button should stay visible across phone tabs');
+  });
+
+  define(/^the parent records feedback in the parent app$/, async (world) => {
+    world.lastResult = await world.adapter.recordPhoneFeedback({ holdMs: 750 });
+  });
+
+  define(/^the phone feedback recorder offers hold-to-record with a 60-second cap$/, async (world) => {
+    const r = world.adapter.lastPhoneRecordResult;
+    assert.ok(r && /Hold to record/.test(r.recordText), 'phone record overlay should offer hold to record');
+    assert.ok(/Up to 60 seconds/.test(r.recordText), 'phone record overlay should show the 60-second cap');
+  });
+
+  define(/^the parent opens the feedback recorder in the parent app$/, async (world) => {
+    await world.adapter.openFeedbackInPhone();
+  });
+
+  define(/^the parent holds the mic, slides off, and releases in the parent app$/, async (world) => {
+    world.lastPhoneCancelResult = await world.adapter.cancelPhoneFeedback({ holdMs: 500 });
+  });
+
+  define(/^recording is canceled and the parent app shows a Recording cancelled toast$/, async (world) => {
+    const r = world.lastPhoneCancelResult;
+    assert.ok(r && r.cancelled === true, 'phone recording should be cancelled');
+    assert.ok(r.after.toast.some((t) => /Recording cancelled/.test(t)), `toast (got ${JSON.stringify(r.after.toast)})`);
   });
 
   define(/^the feedback recorder offers hold-to-record with a 60-second cap$/, async (world) => {
@@ -808,7 +846,7 @@ module.exports = function registerWebSteps(define) {
     }
   });
 
-  define(/^the newest Inbox note is from (Locke|Ed|Parent|Family) at (\d{1,2}:\d{2} (?:AM|PM)) with context "([^"]+)"$/, async (world, speaker, time, context) => {
+  define(/^the newest Inbox note is from (Locke|Ed|Mom|Dad) at (\d{1,2}:\d{2} (?:AM|PM)) with context "([^"]+)"$/, async (world, speaker, time, context) => {
     const inbox = await world.adapter.feedbackInboxState();
     const card = inbox.cards[0];
     assert.ok(card, 'a feedback note should exist');
@@ -882,26 +920,26 @@ module.exports = function registerWebSteps(define) {
     assert.equal(open, false, 'fallback sheet should close');
   });
 
-  define(/^the parent deletes Family's feedback$/, async (world) => {
+  define(/^the parent deletes Dad's feedback$/, async (world) => {
     world.lastResult = await world.adapter.deleteFeedback('f3');
   });
 
-  define(/^Family's feedback disappears from the Inbox with an Undo toast$/, async (world) => {
+  define(/^Dad's feedback disappears from the Inbox with an Undo toast$/, async (world) => {
     const r = world.lastResult;
     assert.equal(r.exists, false, 'note should disappear from the Inbox');
     assert.ok(/Feedback deleted/.test(r.toast) && /Undo/.test(r.toast), `Undo toast (got "${r.toast}")`);
   });
 
-  define(/^Family's feedback is restored in the Inbox$/, async (world) => {
+  define(/^Dad's feedback is restored in the Inbox$/, async (world) => {
     const inbox = await world.adapter.feedbackInboxState();
-    assert.ok(inbox.cards.some((c) => c.id === 'f3'), 'Family note should be restored in the Inbox');
+    assert.ok(inbox.cards.some((c) => c.id === 'f3'), 'Dad note should be restored in the Inbox');
   });
 
   define(/^the Activity log shows an Undo action for deleted feedback$/, async (world) => {
     const more = await world.adapter.moreState();
     const entry = more.activity.find((a) => a.undoAction === 'undo-delete-feedback');
     assert.ok(entry, 'Activity log should offer Undo for deleted feedback');
-    assert.ok(/Deleted Family/i.test(entry.body), `activity text (got "${entry.body}")`);
+    assert.ok(/Deleted Dad/i.test(entry.body), `activity text (got "${entry.body}")`);
   });
 
   define(/^the parent undoes the deleted feedback from the Activity log$/, async (world) => {
@@ -952,15 +990,15 @@ module.exports = function registerWebSteps(define) {
     assert.ok(entries.some((e) => e.undone === true), 'latest timing change should be marked undone');
   });
 
-  define(/^the More tab shows notification rules for both parents for starts, completions, and timing changes with Undo, feedback only for the developer parent, and chores off$/, async (world) => {
+  define(/^the More tab shows notification rules for Admin and Parent for starts, completions, and timing changes with Undo, feedback only for Admin, and chores off$/, async (world) => {
     const more = await world.adapter.moreState();
     const titles = more.rules.map((r) => r.title).join(' | ');
-    assert.ok(/Event starts · both parents/.test(titles), 'starts rule');
-    assert.ok(/Event completions · both parents/.test(titles), 'completions rule');
-    assert.ok(/Timing changes \(↑\/↓\) · both parents/.test(titles), 'timing changes rule');
+    assert.ok(/Event starts · Admin & Parent/.test(titles), 'starts rule');
+    assert.ok(/Event completions · Admin & Parent/.test(titles), 'completions rule');
+    assert.ok(/Timing changes \(↑\/↓\) · Admin & Parent/.test(titles), 'timing changes rule');
     const timingRule = more.rules.find((r) => r.title.includes('Timing changes'));
     assert.ok(/Undo/.test(timingRule.detail), 'timing changes rule mentions Undo');
-    assert.ok(/Verbal feedback · only you/.test(titles), 'feedback-only-developer rule');
+    assert.ok(/Verbal feedback · Admin only/.test(titles), 'feedback-only-Admin rule');
     assert.ok(/Chores & todos · off/.test(titles), 'chores off rule');
   });
 

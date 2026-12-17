@@ -7,6 +7,12 @@
   const E = window.Engine;
   const { fmtTime, fmtDur, fmtDelta, clone, uid } = E;
   const LANE_NAMES = { locke: 'Locke', ed: 'Ed', shared: 'Family', family: 'Family', parent: 'Parent' };
+  // Native iPhone builds choose Admin or Parent mode at compile time; the mockup shows the Admin view.
+  const PHONE_MODE = 'admin';
+  const PHONE_ROLE = PHONE_MODE === 'parent' ? 'parent' : 'admin';
+  const PHONE_ROLE_LABEL = PHONE_ROLE === 'admin' ? 'Admin' : 'Parent';
+  const PHONE_PARENT_SPEAKER = PHONE_ROLE === 'admin' ? 'dad' : 'mom';
+  const PHONE_PARENT_NAME = PHONE_PARENT_SPEAKER === 'dad' ? 'Dad' : 'Mom';
   const DEMO_DATE = E.DEMO_DATE_LABEL;
   const DEMO_DATE_ISO = E.DEMO_DATE;
   const DEMO_DATE_SHORT = 'Wed, Dec 16';
@@ -281,6 +287,7 @@
     kind = 'complete', title, body, actionLabel = null, onAction = null, footer = 'now',
     autoDismiss = 6500, tag = null
   }) {
+    if (kind === 'feedback' && PHONE_ROLE !== 'admin') return;
     const root = document.getElementById('phoneBanners');
     if (!root) return;
     const id = `banner-${++bannerSeq}`;
@@ -807,7 +814,7 @@
     logActivity({ actor: name, kind: 'complete', text, undoId });
     pushParent({
       kind: 'complete', title: 'Block completed', body: pushBody,
-      footer: 'Both parents get completion pings · chores stay quiet'
+      footer: 'Admin & Parent get completion pings · chores stay quiet'
     });
     showIpadToast(toastText, { actionLabel: 'Undo', onAction: () => undoTiming(undoId, { device: 'ipad' }) });
     refreshPhone({ keepScroll: true });
@@ -861,7 +868,7 @@
       pushParent({
         kind: 'shift', title: 'Schedule changed', body: phoneBody || label,
         actionLabel: 'Undo', onAction: () => undoTiming(undoId, { device: 'phone' }),
-        footer: 'Both parents get timing-change pings · tap Undo if this wasn’t right',
+        footer: 'Admin & Parent get timing-change pings · tap Undo if this wasn’t right',
         tag: `undo:${undoId}`
       });
     }
@@ -959,12 +966,12 @@
             <button type="button" class="icon-btn modal-close" data-overlay-action="close" aria-label="Close">${ic('x', 16)}</button>
             <span class="eyebrow">Verbal feedback</span>
             <h2>Who’s sharing an idea?</h2>
-            <p class="modal-sub">Pick a name, then hold the mic to record. It goes to the parent inbox with the time and what was on the screen.</p>
+            <p class="modal-sub">Pick a name, then hold the mic to record. It goes to the shared Inbox with the time and what was on the screen.</p>
             <div class="fb-people">
               <button type="button" class="fb-person" data-overlay-action="fb-speaker" data-speaker="locke">${avatar('locke', 48)}<span>Locke</span></button>
               <button type="button" class="fb-person" data-overlay-action="fb-speaker" data-speaker="ed">${avatar('ed', 48)}<span>Ed</span></button>
-              <button type="button" class="fb-person" data-overlay-action="fb-speaker" data-speaker="parent">${avatar('parent', 48)}<span>Parent</span></button>
-              <button type="button" class="fb-person" data-overlay-action="fb-speaker" data-speaker="family">${avatar('family', 48)}<span>Family</span></button>
+              <button type="button" class="fb-person" data-overlay-action="fb-speaker" data-speaker="mom">${avatar('mom', 48)}<span>Mom</span></button>
+              <button type="button" class="fb-person" data-overlay-action="fb-speaker" data-speaker="dad">${avatar('dad', 48)}<span>Dad</span></button>
             </div>
             <button type="button" class="btn btn-ghost fb-cancel" data-overlay-action="close">Cancel</button>
           </div>
@@ -987,7 +994,7 @@
             </div>
             <div class="fb-timer tnum" id="fbTimer">0:00</div>
             <p class="fb-hint" id="fbHint"><strong>Press and hold</strong> to record. Release to send. Slide off the button to cancel.</p>
-            <p class="fb-max">Up to 60 seconds · goes to the parent inbox · no background listening</p>
+            <p class="fb-max">Up to 60 seconds · goes to the shared Inbox · no background listening</p>
           </div>
         </div>`;
       attachHoldRecorder(s.speaker);
@@ -1077,21 +1084,22 @@
         "Done chores should stay visible at the bottom for a while so I can see how much we finished."
       ]
     },
-    parent: {
+    mom: {
       homeschool: [
         "I'd like the phone preview to keep showing exactly what moves before I apply a shift, and let me undo it right from the alert.",
-        "If the kids tap an up or down arrow, I want a clear notification and one-tap undo on my phone.",
-        "It would help if the phone showed a quick family-wide offset without having to move each kid's blocks one by one."
+        "It would help if the phone showed a quick family-wide offset without having to move each kid's blocks one by one.",
+        "I want to be able to leave a quick feedback note from my phone when something occurs to me during the day."
       ],
       chores: [
         "I want clearing the Done list to be a deliberate parent action, never automatic, so we can see how much got done.",
         "Let me switch the fridge iPad between Homeschool and Chores from my phone, with no switch on the iPad itself."
       ]
     },
-    family: {
+    dad: {
       homeschool: [
         "It would help if the day showed what's coming up next, with less room for what's already done and more for what's ahead.",
-        "The feedback button should be easy to find in both modes, so anyone can leave an idea before they forget it."
+        "The feedback button should be easy to find in both modes, so anyone can leave an idea before they forget it.",
+        "If the kids tap an up or down arrow, I want a clear notification and one-tap undo on my phone."
       ],
       chores: [
         "Put assigned chores under each kid's column, and shared chores in the middle below them so we can see who has what.",
@@ -1100,7 +1108,17 @@
     }
   };
 
-  function attachHoldRecorder(speaker) {
+  function setFeedbackOverlay(device, nextState) {
+    if (device === 'phone') {
+      phoneModal = nextState;
+      renderPhoneOverlay();
+    } else {
+      ipadOverlayState = nextState;
+      renderIpadOverlay();
+    }
+  }
+
+  function attachHoldRecorder(speaker, device = 'ipad') {
     const btn = document.getElementById('fbHoldBtn');
     if (!btn) return;
     const wave = document.getElementById('fbWave');
@@ -1108,7 +1126,7 @@
     const hint = document.getElementById('fbHint');
     const labelEl = document.getElementById('fbHoldLabel');
     const rt = {
-      speaker, recording: false, startMs: 0, timer: null, durationSec: 0,
+      speaker, device, recording: false, startMs: 0, timer: null, durationSec: 0,
       chunks: [], mediaRecorder: null, stream: null, audioBlob: null, mimeType: '', cancelled: false
     };
     fbRuntime = rt;
@@ -1141,16 +1159,21 @@
       wave?.classList.remove('active');
       stopAudioCapture(rt);
       if (cancelled) {
-        ipadOverlayState = { type: 'feedback-pick' };
-        renderIpadOverlay();
-        showIpadToast('Recording cancelled');
+        if (device === 'phone') {
+          phoneModal = null;
+          renderPhoneOverlay();
+          showPhoneToast('Recording cancelled');
+        } else {
+          ipadOverlayState = { type: 'feedback-pick' };
+          renderIpadOverlay();
+          showIpadToast('Recording cancelled');
+        }
         return;
       }
       const durationSec = Math.min(60, Math.max(1, Math.round((performance.now() - rt.startMs) / 1000)));
       rt.durationSec = durationSec;
-      ipadOverlayState = { type: 'feedback-saving', speaker: rt.speaker, durationSec };
-      renderIpadOverlay();
-      setTimeout(() => finalizeFeedback(rt, durationSec), 1150);
+      setFeedbackOverlay(device, { type: 'feedback-saving', speaker: rt.speaker, durationSec });
+      setTimeout(() => finalizeFeedback(rt, durationSec, device), 1150);
     }
 
     btn.addEventListener('pointerdown', (e) => {
@@ -1237,7 +1260,7 @@
     return 'Homeschool · Today’s plan';
   }
 
-  function finalizeFeedback(rt, durationSec) {
+  function finalizeFeedback(rt, durationSec, device = 'ipad') {
     if (!state) return;
     const id = uid('f');
     const speaker = rt.speaker;
@@ -1250,26 +1273,35 @@
         audioMap.set(audioKey, URL.createObjectURL(rt.audioBlob));
       } catch (_) { audioKey = null; }
     }
-    const pool = (MOCK_TRANSCRIPTS[speaker] && MOCK_TRANSCRIPTS[speaker][mode]) || MOCK_TRANSCRIPTS.family.homeschool;
+    const pool = (MOCK_TRANSCRIPTS[speaker] && MOCK_TRANSCRIPTS[speaker][mode]) || MOCK_TRANSCRIPTS.dad.homeschool;
     const used = new Set(state.feedback.filter((f) => f.speaker === speaker && f.mode === mode).map((f) => f.transcript));
     const transcript = pool.find((t) => !used.has(t)) || pool[state.feedback.length % pool.length];
     const item = {
-      id, speaker, mode, day: 'today', time: state.simNow, status: 'new', read: false,
+      id, speaker, mode, day: 'today', time: state.simNow, status: 'new',
+      read: device === 'phone' && PHONE_ROLE === 'admin',
       transcript, context: feedbackContext(), duration: Math.max(1, durationSec),
       simulated: true, audioKey,
       meta: audioKey ? 'Mock transcript · real audio captured in this demo' : 'Mock transcript · real app transcribes on-device'
     };
     state.feedback.unshift(item);
     logActivity({ actor: name, kind: 'feedback', text: `Left verbal feedback (${fmtElapsed(durationSec)})` });
-    ipadOverlayState = null;
-    renderIpadOverlay();
-    showIpadToast('Feedback sent to the parent inbox');
-    pushParent({
-      kind: 'feedback', title: `New feedback from ${name}`,
-      body: `“${transcript.slice(0, 74)}${transcript.length > 74 ? '…' : ''}”`,
-      actionLabel: 'Open', onAction: () => { setPhoneTab('inbox'); },
-      footer: 'Only you get feedback pings · both parents can see the inbox'
-    });
+    if (device === 'phone') {
+      phoneModal = null;
+      renderPhoneOverlay();
+      showPhoneToast('Feedback sent to the shared Inbox');
+    } else {
+      ipadOverlayState = null;
+      renderIpadOverlay();
+      showIpadToast('Feedback sent to the shared Inbox');
+    }
+    if (device !== 'phone' || PHONE_ROLE !== 'admin') {
+      pushParent({
+        kind: 'feedback', title: `New feedback from ${name}`,
+        body: `“${transcript.slice(0, 74)}${transcript.length > 74 ? '…' : ''}”`,
+        actionLabel: 'Open', onAction: () => { setPhoneTab('inbox'); },
+        footer: 'Only Admin gets feedback pings · Admin & Parent can see the Inbox'
+      });
+    }
     refreshPhone({ keepScroll: true });
   }
 
@@ -1349,11 +1381,19 @@
     renderPhoneBody();
   }
 
+  function renderPhoneFeedbackDock() {
+    const el = document.getElementById('phoneFeedbackDock');
+    if (!el) return;
+    el.innerHTML = `<button type="button" class="phone-feedback-btn" id="phoneFeedbackBtn" data-phone-action="open-feedback" aria-label="Leave verbal feedback">${ic('mic', 17)}<span>Feedback</span></button>`;
+  }
+
   function renderPhoneStatusbar() {
     const el = document.getElementById('phoneStatusbar');
     if (!el) return;
+    renderPhoneFeedbackDock();
     el.innerHTML = `
       <span class="tnum">${clockShort(state.simNow)}</span>
+      <span class="phone-role-chip" data-phone-role="${PHONE_ROLE}" title="${PHONE_ROLE === 'admin' ? 'Admin view · Dad' : 'Parent view · Mom'}">${PHONE_ROLE_LABEL} view</span>
       <span class="status-right" aria-hidden="true">
         <svg width="17" height="12" viewBox="0 0 17 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="4.5" y="6" width="3" height="6" rx="1"/><rect x="9" y="3.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="1" width="3" height="11" rx="1"/></svg>
         <svg width="16" height="12" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M1.5 4.5a9.2 9.2 0 0 1 13 0"/><path d="M4 7.2a5.8 5.8 0 0 1 8 0"/><circle cx="8" cy="10.2" r="1" fill="currentColor" stroke="none"/></svg>
@@ -1362,11 +1402,12 @@
   }
 
   function unreadFeedbackCount() { return state.feedback.filter((f) => !f.read).length; }
+  function inboxBadgeCount() { return PHONE_ROLE === 'admin' ? unreadFeedbackCount() : 0; }
 
   function renderPhoneTabbar() {
     const el = document.getElementById('phoneTabbar');
     if (!el) return;
-    const unread = unreadFeedbackCount();
+    const unread = inboxBadgeCount();
     const tabs = [
       { id: 'today', label: 'Today', icon: 'sun' },
       { id: 'chores', label: 'Chores', icon: 'list' },
@@ -1396,7 +1437,7 @@
 
   function setPhoneTab(tab) {
     if (state.phoneTab === tab) {
-      if (tab === 'inbox' && state.feedback.some((f) => !f.read)) {
+      if (tab === 'inbox' && PHONE_ROLE === 'admin' && state.feedback.some((f) => !f.read)) {
         state.feedback.forEach((f) => { f.read = true; });
         renderPhoneTabbar();
         renderPhoneBody();
@@ -1408,8 +1449,8 @@
     stopFeedbackPlayback(false);
     state.phoneTab = tab;
     phoneModal = null;
-    if (tab === 'inbox') {
-      // Opening the inbox reads new notes (clears the badge, keeps the New status pill).
+    if (tab === 'inbox' && PHONE_ROLE === 'admin') {
+      // Opening the inbox as Admin reads new notes (clears the badge, keeps the New status pill).
       state.feedback.forEach((f) => { f.read = true; });
     }
     renderPhoneTabbar();
@@ -1624,7 +1665,7 @@
           <div class="p-kicker">${DEMO_DATE}</div>
           <h1 class="p-title">Today</h1>
         </div>
-        ${avatar('parent', 34)}
+        ${avatar(PHONE_PARENT_SPEAKER, 34)}
       </header>
 
       ${phoneModeStripHtml()}
@@ -1807,12 +1848,13 @@
     const items = state.feedback;
     const cards = items.map((f) => {
       const p = E.PEOPLE[f.speaker] || E.PEOPLE.family;
+      const unread = PHONE_ROLE === 'admin' && !f.read;
       return `
-        <article class="fb-inbox-card ${f.read ? '' : 'unread'}" data-feedback-id="${f.id}">
+        <article class="fb-inbox-card ${unread ? 'unread' : ''}" data-feedback-id="${f.id}">
           <div class="fb-top">
             ${avatar(f.speaker, 34)}
             <div class="fb-who">
-              <strong>${esc(personName(f.speaker))} ${!f.read ? '<span class="unread-dot" style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--peach);margin-left:3px;vertical-align:middle"></span>' : ''}</strong>
+              <strong>${esc(personName(f.speaker))} ${unread ? '<span class="unread-dot" style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--peach);margin-left:3px;vertical-align:middle"></span>' : ''}</strong>
               <span>${esc(feedbackWhen(f))}</span>
             </div>
             <span class="pill ${statusClass(f.status)} fb-status-pill">${esc(statusLabel(f.status))}</span>
@@ -1838,12 +1880,12 @@
     return `
       <header class="p-header">
         <div class="p-title-wrap">
-          <div class="p-kicker">From the iPad</div>
+          <div class="p-kicker">From the iPad &amp; parent app</div>
           <h1 class="p-title">Feedback</h1>
-          <p class="p-sub">Both parents can read, play, and triage these. Only you get the push notification.</p>
+          <p class="p-sub">Admin and Parent can both give feedback, read, play, and triage these. Only Admin gets new-feedback pings and the unread badge.</p>
         </div>
       </header>
-      ${items.length ? cards : `<div class="chore-empty"><strong>No feedback yet.</strong> Tap the Feedback button on the iPad, pick a name, and press and hold to record.</div>`}
+      ${items.length ? cards : `<div class="chore-empty"><strong>No feedback yet.</strong> Tap the Feedback button on the iPad or in this app and press and hold to record.</div>`}
       <p class="shift-note" style="margin: 12px 4px 0;">Copy transcript puts the text on your clipboard so you can paste it into any note or message.</p>`;
   }
 
@@ -1896,16 +1938,16 @@
         <div class="p-title-wrap">
           <div class="p-kicker">Settings & demo details</div>
           <h1 class="p-title">More</h1>
-          <p class="p-sub">A private tool for two parents. Pushes keep you posted without turning chores into noise.</p>
+          <p class="p-sub">A private tool for Admin and Parent. Pushes keep you posted without turning chores into noise.</p>
         </div>
       </header>
 
       <div class="p-card">
         <div class="p-card-title">${ic('bell', 14)} Notifications</div>
-        <div class="more-row"><span class="more-icon" style="background:var(--ed-soft);color:var(--ed-ink)">${ic('play', 13)}</span><div class="more-copy"><strong>Event starts · both parents</strong><span>When any block or shared event begins, so you can nudge the kids to start.</span></div></div>
-        <div class="more-row"><span class="more-icon" style="background:var(--green-soft);color:var(--green-2)">${ic('check', 14, 2.6)}</span><div class="more-copy"><strong>Event completions · both parents</strong><span>Every lane block or shared event marked done on the iPad.</span></div></div>
-        <div class="more-row"><span class="more-icon" style="background:var(--amber-soft);color:#81510f">${ic('undo', 13)}</span><div class="more-copy"><strong>Timing changes (↑/↓) · both parents</strong><span>Any gap close, push-later, or shared-event shift, with Undo right on the alert.</span></div></div>
-        <div class="more-row"><span class="more-icon" style="background:var(--peach-soft);color:#8a4a25">${ic('mic', 13)}</span><div class="more-copy"><strong>Verbal feedback · only you</strong><span>Your partner sees the Inbox and badge, but only your phone gets the ping.</span></div></div>
+        <div class="more-row"><span class="more-icon" style="background:var(--ed-soft);color:var(--ed-ink)">${ic('play', 13)}</span><div class="more-copy"><strong>Event starts · Admin &amp; Parent</strong><span>When any block or shared event begins, so you can nudge the kids to start.</span></div></div>
+        <div class="more-row"><span class="more-icon" style="background:var(--green-soft);color:var(--green-2)">${ic('check', 14, 2.6)}</span><div class="more-copy"><strong>Event completions · Admin &amp; Parent</strong><span>Every lane block or shared event marked done on the iPad.</span></div></div>
+        <div class="more-row"><span class="more-icon" style="background:var(--amber-soft);color:#81510f">${ic('undo', 13)}</span><div class="more-copy"><strong>Timing changes (↑/↓) · Admin &amp; Parent</strong><span>Any gap close, push-later, or shared-event shift, with Undo right on the alert.</span></div></div>
+        <div class="more-row"><span class="more-icon" style="background:var(--peach-soft);color:#8a4a25">${ic('mic', 13)}</span><div class="more-copy"><strong>Verbal feedback · Admin only</strong><span>Admin gets new-feedback pings and the Inbox unread badge. Parent can give feedback and read or triage the Inbox too.</span></div></div>
         <div class="more-row"><span class="more-icon" style="background:rgba(30,42,37,.06);color:var(--muted)">${ic('list', 13)}</span><div class="more-copy"><strong>Chores & todos · off</strong><span>No notifications for claims, completions, or clearing.</span></div></div>
       </div>
 
@@ -1917,7 +1959,7 @@
 
       <div class="p-card">
         <div class="p-card-title">${ic('info', 14)} About this mockup</div>
-        <p class="about-copy"><strong>Day Board</strong> is a clickable HTML prototype for family feedback — not the real apps yet. Both devices share state in this tab and everything resets when you refresh. Microphone audio is real when your browser allows it; transcripts are simulated here and clearly labeled, because the real app will use on-device Speech. Sample family: Locke, Ed, and two parents.</p>
+        <p class="about-copy"><strong>Day Board</strong> is a clickable HTML prototype for family feedback — not the real apps yet. Both devices share state in this tab and everything resets when you refresh. Microphone audio is real when your browser allows it; transcripts are simulated here and clearly labeled, because the real app will use on-device Speech. Sample family: Locke, Ed, Mom, and Dad. The phone shows the Admin view (Dad); the native iPhone app chooses Admin or Parent mode at build time.</p>
         <div class="more-actions">
           <button type="button" class="btn btn-ghost" data-phone-action="open-guide">${ic('sparkles', 14)} Try this guide</button>
           <button type="button" class="btn btn-ghost" data-phone-action="reset-demo">${ic('rotate', 14)} Reset demo</button>
@@ -2336,6 +2378,54 @@
       return;
     }
 
+    if (m.type === 'feedback-record') {
+      const p = E.PEOPLE[m.speaker] || E.PEOPLE[PHONE_PARENT_SPEAKER];
+      const modeLabel = contextLabel(state.ipadMode);
+      overlay.innerHTML = `
+        <div class="overlay-backdrop bottom">
+          <div class="sheet fb-phone-sheet" role="dialog" aria-modal="true" aria-label="Hold to record feedback">
+            <div class="sheet-handle"></div>
+            <div class="sheet-head">
+              <div style="flex:1;min-width:0">
+                <span class="fb-phone-eyebrow">${esc(modeLabel)} · ${esc(PHONE_ROLE_LABEL)} view · verbal feedback</span>
+                <h2>Hold to record</h2>
+              </div>
+              <button type="button" class="icon-btn" data-overlay-action="close" aria-label="Cancel recording">${ic('x', 16)}</button>
+            </div>
+            <div class="fb-record-wrap">
+              <div class="fb-record-who">${avatar(m.speaker, 28)}<span>${esc(p.name)}</span></div>
+              <button type="button" class="fb-hold" id="fbHoldBtn" aria-label="Press and hold to record feedback">
+                ${ic('mic', 36, 2)}<span id="fbHoldLabel">Hold</span>
+              </button>
+              <div class="fb-wave" id="fbWave" aria-hidden="true">
+                ${Array.from({ length: 17 }).map((_, i) => `<span style="animation-delay:${(i % 7) * 0.09}s"></span>`).join('')}
+              </div>
+              <div class="fb-timer tnum" id="fbTimer">0:00</div>
+              <p class="fb-hint" id="fbHint"><strong>Press and hold</strong> to record. Release to send. Slide off the button to cancel.</p>
+              <p class="fb-max">Up to 60 seconds · goes to the shared Inbox · no background listening</p>
+            </div>
+          </div>
+        </div>`;
+      attachHoldRecorder(m.speaker, 'phone');
+      return;
+    }
+
+    if (m.type === 'feedback-saving') {
+      const p = E.PEOPLE[m.speaker] || E.PEOPLE[PHONE_PARENT_SPEAKER];
+      overlay.innerHTML = `
+        <div class="overlay-backdrop bottom">
+          <div class="sheet fb-phone-sheet" role="dialog" aria-modal="true" aria-label="Saving feedback">
+            <div class="sheet-handle"></div>
+            <div class="fb-saving">
+              <div class="spinner"></div>
+              <strong>Saved. Transcribing on phone…</strong>
+              <p class="modal-sub">${avatar(m.speaker, 20)} ${esc(p.name)} · ${fmtElapsed(m.durationSec || 1)} · stays private to your family</p>
+            </div>
+          </div>
+        </div>`;
+      return;
+    }
+
     if (m.type === 'choreForm') {
       const isEdit = !!m.id;
       const d = m.draft;
@@ -2409,6 +2499,7 @@
   }
 
   function closePhoneOverlay() {
+    if (fbRuntime && fbRuntime.recording) return;
     phoneModal = null;
     renderPhoneOverlay();
   }
@@ -2687,10 +2778,17 @@
       return;
     }
     if (action === 'play-feedback') { toggleFeedbackPlay(el.dataset.id); return; }
+    if (action === 'open-feedback') {
+      stopFeedbackPlayback(false);
+      phoneModal = { type: 'feedback-record', speaker: PHONE_PARENT_SPEAKER };
+      renderPhoneOverlay();
+      return;
+    }
     if (action === 'set-feedback-status') {
       const f = state.feedback.find((x) => x.id === el.dataset.id);
       if (!f) return;
-      f.status = el.dataset.status; f.read = true;
+      f.status = el.dataset.status;
+      if (PHONE_ROLE === 'admin') f.read = true;
       logActivity({ actor: 'Parent', kind: 'feedback', text: `Marked ${personName(f.speaker)}’s feedback as ${statusLabel(f.status)}` });
       refreshPhone({ keepScroll: true });
       return;
@@ -3401,12 +3499,12 @@
         if (b.lane === 'shared') {
           pushParent({
             kind: 'start', title: 'Starting now', body: `${b.title} starts now for everyone — time to head over.`,
-            footer: 'Event-start pings go to both parents · no chore pings'
+            footer: 'Event-start pings go to Admin & Parent · no chore pings'
           });
         } else {
           pushParent({
             kind: 'start', title: 'Starting now', body: `${personName(b.lane)} · ${b.title} starts now — help them get started.`,
-            footer: 'Event-start pings go to both parents · no chore pings'
+            footer: 'Event-start pings go to Admin & Parent · no chore pings'
           });
         }
       });

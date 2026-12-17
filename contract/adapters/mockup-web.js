@@ -132,6 +132,8 @@ class MockupWebAdapter {
     this.lastAddPreview = '';
     this.lastCopyResult = null;
     this.lastRecordResult = null;
+    this.lastPhoneRecordResult = null;
+    this.lastPhoneCancelResult = null;
     this.lastFeedbackPlay = null;
     this.touchEmulation = false;
   }
@@ -1888,6 +1890,56 @@ class MockupWebAdapter {
   /* Feedback at iPad / Inbox                                          */
   /* ---------------------------------------------------------------- */
 
+  async phoneRoleState() {
+    return this.eval(`(() => {
+      const chip = document.querySelector('.phone-role-chip');
+      return {
+        role: chip ? (chip.dataset.phoneRole || '') : '',
+        label: chip ? (chip.textContent || '').trim() : '',
+        statusbar: (document.getElementById('phoneStatusbar')?.innerText || '').replace(/\\s+/g, ' ').trim(),
+      };
+    })()`);
+  }
+
+  async phoneFeedbackButtonInfo() {
+    return this.eval(`(() => {
+      const btn = document.getElementById('phoneFeedbackBtn');
+      if (!btn) return { present: false, visible: false, label: '', persistentAcrossTabs: false };
+      const r = btn.getBoundingClientRect();
+      const style = getComputedStyle(btn);
+      const inChrome = !!btn.closest('#phoneScreen') && !btn.closest('#phoneContent');
+      const visible = r.width > 0 && r.height > 0 && style.display !== 'none' && style.visibility !== 'hidden';
+      return {
+        present: true,
+        visible,
+        label: (btn.innerText || '').replace(/\\s+/g, ' ').trim(),
+        aria: btn.getAttribute('aria-label') || '',
+        persistentAcrossTabs: inChrome,
+      };
+    })()`);
+  }
+
+  async openFeedbackInPhone() {
+    const alreadyOpen = await this.eval(`!!document.querySelector('#phoneOverlay.show #fbHoldBtn')`);
+    if (!alreadyOpen) {
+      await this.page.click('#phoneFeedbackBtn', { settle: 20 });
+      await sleep(120);
+    }
+    return this.eval(`(() => {
+      const overlay = document.getElementById('phoneOverlay');
+      const btn = overlay.querySelector('#fbHoldBtn');
+      if (!btn) return { open: false };
+      const r = btn.getBoundingClientRect();
+      return {
+        open: true,
+        text: overlay.innerText.replace(/\\s+/g, ' ').trim(),
+        x: r.left + r.width / 2,
+        y: r.top + r.height / 2,
+        timer: document.getElementById('fbTimer')?.textContent || '',
+      };
+    })()`);
+  }
+
   async openFeedbackOnIpad() {
     const pickerOpen = await this.eval(`!!document.querySelector('#ipadOverlay.show [data-overlay-action="fb-speaker"]')`);
     if (!pickerOpen) {
@@ -1971,6 +2023,74 @@ class MockupWebAdapter {
     }))()`);
     this.lastRecordResult = { cancelled: false, held, saving, after, badgeBefore, recordText: recordInfo.text };
     return { ok: true, ...this.lastRecordResult };
+  }
+
+  async recordPhoneFeedback({ holdMs = 750 } = {}) {
+    const recordInfo = await this.openFeedbackInPhone();
+    if (!recordInfo.open) return { ok: false, error: 'Phone feedback recorder did not open' };
+    const badgeBefore = await this.eval(`(document.querySelector('.phone-tab[data-phone-tab="inbox"] .badge')?.textContent || '').trim()`);
+    await this.page.mouseMove(recordInfo.x, recordInfo.y);
+    await this.page.mouseDown(recordInfo.x, recordInfo.y);
+    await sleep(holdMs);
+    const held = await this.eval(`(() => ({
+      label: document.getElementById('fbHoldLabel')?.textContent,
+      recording: document.getElementById('fbHoldBtn')?.classList.contains('recording'),
+      timer: document.getElementById('fbTimer')?.textContent,
+    }))()`);
+    await this.page.mouseUp(recordInfo.x, recordInfo.y, { button: 'left' });
+    await sleep(180);
+    const saving = await this.eval(`document.querySelector('#phoneOverlay')?.innerText.replace(/\\s+/g, ' ').trim() || ''`);
+    // Wait for finalizeFeedback (1150 ms + UI refresh).
+    await sleep(1450);
+    await this.page.waitFor(`!document.getElementById('phoneOverlay').classList.contains('show')`, { timeout: 3000 });
+    const after = await this.eval(`(() => ({
+      overlayOpen: document.getElementById('phoneOverlay').classList.contains('show'),
+      toast: Array.from(document.querySelectorAll('#phoneToasts .toast')).map((t) => t.innerText.replace(/\\s+/g, ' ').trim()),
+      banners: Array.from(document.querySelectorAll('#phoneBanners .phone-banner')).map((b) => ({
+        text: b.innerText.replace(/\\s+/g, ' ').trim(),
+        title: (b.querySelector('.banner-body strong')?.textContent || '').trim(),
+        body: (b.querySelector('.banner-body p')?.textContent || '').trim(),
+        action: b.querySelector('.banner-action')?.textContent.trim() || null,
+        footer: (b.querySelector('.banner-foot')?.textContent || '').trim(),
+      })),
+      badge: (document.querySelector('.phone-tab[data-phone-tab="inbox"] .badge')?.textContent || '').trim(),
+      feedbackCount: Array.from(document.querySelectorAll('#phoneContent .fb-inbox-card')).length,
+    }))()`);
+    this.lastPhoneRecordResult = { ok: true, cancelled: false, held, saving, after, badgeBefore, recordText: recordInfo.text };
+    return this.lastPhoneRecordResult;
+  }
+
+  async cancelPhoneFeedback({ holdMs = 500 } = {}) {
+    const recordInfo = await this.openFeedbackInPhone();
+    if (!recordInfo.open) return { ok: false, error: 'Phone feedback recorder did not open' };
+    const badgeBefore = await this.eval(`(document.querySelector('.phone-tab[data-phone-tab="inbox"] .badge')?.textContent || '').trim()`);
+    await this.page.mouseMove(recordInfo.x, recordInfo.y);
+    await this.page.mouseDown(recordInfo.x, recordInfo.y);
+    await sleep(holdMs);
+    const held = await this.eval(`(() => ({
+      label: document.getElementById('fbHoldLabel')?.textContent,
+      recording: document.getElementById('fbHoldBtn')?.classList.contains('recording'),
+    }))()`);
+    await this.page.mouseMove(recordInfo.x + 190, recordInfo.y + 10, { buttons: 1 });
+    await sleep(90);
+    const armed = await this.eval(`(() => ({
+      label: document.getElementById('fbHoldLabel')?.textContent,
+      cancelArmed: document.getElementById('fbHoldBtn')?.classList.contains('cancel-armed'),
+      hint: document.getElementById('fbHint')?.innerText,
+    }))()`);
+    await this.page.mouseUp(recordInfo.x + 190, recordInfo.y + 10, { button: 'left' });
+    await sleep(240);
+    const after = await this.eval(`(() => ({
+      overlayOpen: document.getElementById('phoneOverlay').classList.contains('show'),
+      toast: Array.from(document.querySelectorAll('#phoneToasts .toast')).map((t) => t.innerText.replace(/\\s+/g, ' ').trim()),
+      badge: (document.querySelector('.phone-tab[data-phone-tab="inbox"] .badge')?.textContent || '').trim(),
+      banners: Array.from(document.querySelectorAll('#phoneBanners .phone-banner')).map((b) => ({
+        title: (b.querySelector('.banner-body strong')?.textContent || '').trim(),
+        footer: (b.querySelector('.banner-foot')?.textContent || '').trim(),
+      })),
+    }))()`);
+    this.lastPhoneCancelResult = { ok: true, cancelled: true, held, armed, after, badgeBefore, recordText: recordInfo.text };
+    return this.lastPhoneCancelResult;
   }
 
   async feedbackInboxBadge() {

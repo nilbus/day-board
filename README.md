@@ -28,7 +28,7 @@ The top bar lets you switch between **Both / iPad / Phone** views, move the **de
 1. **Close an early-finish gap.** On the iPad, tap **↑ Close 8 min gap** above Locke's Language Arts block, then try **↑ Start 15 min earlier** above Family Hike.
 2. **Check something off.** Tap Ed's in-progress Language Arts block. Finishing early opens a gap; advancing the demo clock past a block's planned end creates a late overrun with a **↓ Push** control.
 3. **Switch the iPad to Chores.** On the phone's Today tab, change **Fridge iPad is showing** to Chores. Claim or complete chores as Locke, Ed, Mom, or Dad and watch the Done lists update.
-4. **Leave verbal feedback.** Tap **Feedback** on the iPad, pick a speaker, then press and hold the mic button. Release to send; the note appears in the phone's Inbox.
+4. **Leave verbal feedback.** Tap **Feedback** on the iPad, pick Locke, Ed, Mom, or Dad, then press and hold the mic button. Release to send; the note appears in the phone's Inbox. The phone also has a persistent **Feedback** button and is shown in the **Admin** view (Dad); the native iPhone app selects Admin or Parent mode at build time. Only Admin gets feedback pings and the Inbox unread badge.
 5. **Drag and resize on the phone timeline.** Hold and drag a block to move it in 15-minute steps, or drag its bottom edge to resize it. Flexible blocks flow around barriers; pinned blocks refuse invalid drops.
 6. **Edit the rolling plan.** On the Template tab, add a one-off or recurring event (weekly, every N weeks, or nth weekday) and watch inherited Weekday blocks flow around it.
 
@@ -86,7 +86,7 @@ bin/install-hooks
 
 The pre-commit hook runs the fast gate. The pre-push hook runs the full gate and requires committed, up-to-date coverage.
 
-Current published status: all 41 engine scenarios and 43 browser scenarios pass; 52 of 62 obligations have executable proof somewhere in the shared suite. Obligations marked **Declared** remain binding but are not yet automated. See [`CONTRACT_COVERAGE.md`](CONTRACT_COVERAGE.md) for the full matrix and notes.
+Current published status: all 41 engine scenarios and 45 browser scenarios pass; 55 of 63 obligations have executable proof somewhere in the shared suite. Obligations marked **Declared** remain binding but are not yet automated. See [`CONTRACT_COVERAGE.md`](CONTRACT_COVERAGE.md) for the full matrix and notes.
 
 ## Project layout
 
@@ -119,6 +119,7 @@ Day Board is a clickable prototype, not yet the native iPadOS/iOS apps:
 - No backend, accounts, cloud sync, real push notifications, or persistence. State is in memory and resets on refresh.
 - Audio recording is real when the browser permits it; transcripts are simulated and labeled as such. Captured audio stays in the tab.
 - Push notifications are in-frame simulations, and the 30-day Activity log combines seeded sample history with the current session.
+- The phone app is shown in the Admin view (Dad); Parent mode (Mom, no feedback notifications or Inbox badge) is a native iPhone compile-time build option and is not previewed in the mockup.
 - The sample day is anchored to Wednesday, December 16, 2026, with a rolling seven-day window from December 16–22.
 - Kiosk deployment, hardware sleep/wake, real APNs delivery, cloud sync, and privacy controls remain **Declared** obligations until a native implementation and device harness exist.
 

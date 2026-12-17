@@ -177,11 +177,11 @@ When the iOS engine exists, register it in `implementations.json` with its own f
 - **Contract coverage** is published in [`../CONTRACT_COVERAGE.md`](../CONTRACT_COVERAGE.md). Obligations without
   executable in-scope proof are marked `Declared` — they are still binding, not optional.
 - **Current executable slice (as of this writing):**
-  - `mockup-engine` — 41 scenarios, 30 of 62 obligations: deterministic scheduling, pins, check-offs, gap ↑, late
+  - `mockup-engine` — 41 scenarios, 30 of 63 obligations: deterministic scheduling, pins, check-offs, gap ↑, late
     ↓, quick offsets, skip/add/retime, Weekdays plan inheritance, rolling seven-day day plans, source-aware
     also-update, future-dated one-off/recurring events, day-specific flow preview, and parent phone drag/resize
     flow rules.
-  - `mockup-web` — 43 browser scenarios, 46 of 62 obligations: iPad/phone layout & readability structure, lane
+  - `mockup-web` — 45 browser scenarios, 49 of 63 obligations: iPad/phone layout & readability structure, lane
     columns/shared events, iPad mode switch from both phone tabs and no iPad switch, now-centered timeline
     (manual scroll pause, Now button, next-block-start and 23-second idle auto-follow), lane/shared check-offs,
     gaps and expiry, shared pre-gap, late overrun lane/shared pushes, iPad Undo chip/history, parent-phone timing
@@ -190,19 +190,23 @@ When the iOS engine exists, register it in `implementations.json` with its own f
     Undo/activity, touch long-press and swipe scroll, edge auto-scroll, active/pinned/completed barriers, invalid
     drop red label/refusal toast, day-bounds refusal, Weekdays-plan drag/resize isolation, chores columns/claim/
     finish attribution/Mom-Dad conditional Done/undo/release/clear confirmations/add-edit-remove/no pushes,
-    feedback capture/slide-off cancel/Inbox/playback/clipboard + fallback/status/delete undo, and More
-    notification rules/30-day Activity log/phone timing Undo.
-  - Shared suite total: 84 scenarios; 52 of 62 obligations have executable proof somewhere (84%).
+    iPad feedback speakers/slide-off cancel/Inbox/playback/clipboard + fallback/status/delete undo, phone Admin
+    view/persistent parent-app feedback/slide-off cancel, and More notification rules/30-day Activity log/phone
+    timing Undo.
+  - Shared suite total: 86 scenarios; 55 of 63 obligations have executable proof somewhere (87%).
 - **Mock-only / partial fulfillment — read the notes in the report:**
   - Pass for `mockup-web` means "observed in the rendered HTML mockup in headless Chrome", not that the native
     product/cloud behavior exists. The mock has **no backend/APNs, cloud sync, accounts, or persistence across
     refresh**, and no native Single App Mode/sleep-wake hardware.
-  - **Kept Declared for `mockup-web` rather than falsely marked fulfilled:** `NOTIF-1` (real APNs delivery to both
-    parents — in-frame banner simulations and notification rules are tested under `CHECK-8`/`LOG-1`/`FB-1`, but
-    those do not satisfy APNs push), `DATA-1` (managed-cloud sync/restart persistence), `DATA-2` (cloud bucket,
-    row-level auth, on-device Speech transcription, audio removal after upload), `PRD-4` (real school week +
-    iPad sleep/wake acceptance), `DEV-1`/`DEV-2`/`DEV-3` (fridge hardware/kiosk/sleep-wake), and `PRD-6` (native
-    apps). `PRD-1`/`PRD-5` are account-scope/out-of-scope product obligations not testable in the single-tab mock.
+  - **Kept Declared for `mockup-web` rather than falsely marked fulfilled:** `NOTIF-1` (real APNs delivery to
+    Admin and Parent — in-frame banner simulations and notification rules are tested under `CHECK-8`/`LOG-1`/
+    `FB-1`, but those do not satisfy APNs push), `DATA-1` (managed-cloud sync/restart persistence), `DATA-2`
+    (cloud bucket, row-level auth, on-device Speech transcription, audio removal after upload), `PRD-4` (real
+    school week + iPad sleep/wake acceptance), `DEV-1`/`DEV-2`/`DEV-3` (fridge hardware/kiosk/sleep-wake), and
+    `PRD-6` (native apps). `PRD-1`/`PRD-5` are account-scope/out-of-scope product obligations not testable in the
+    single-tab mock. The mock phone shows only the Admin view (Dad); Parent-mode phone behavior (`FB-2`/`FB-4`:
+    Mom attribution, no feedback notification or Inbox badge, Admin unread state unchanged) is a native iPhone
+    compile-time build option and is declared rather than browser-exercised.
   - **Known browser UI gaps left Declared:** `OFFSET-4` (the mock's Template/Weekdays tab has no independent
     quick-offset control; quick offset is on Today with an optional "Also update recurring plan" choice that
     updates today and recurring sources together), `SCHED-7`/`SCHED-8`/`SCHED-9`/`FLOW-12` (rolling day tabs,
@@ -223,7 +227,8 @@ When the iOS engine exists, register it in `implementations.json` with its own f
 1. Keep `features/*.feature` as the source of truth; do not rewrite capability prose for a new platform. Add new
    scenarios for existing obligations in a feature file listed in the implementation's `features` scope (browser
    UI scenarios belong in `web-*.feature` and in `mockup-web`'s scope; engine scenarios apply to `mockup-engine`).
-   Changing/removing existing scenarios or obligation wording needs human approval per `AGENTS.md`.
+   Changing/removing existing scenarios or obligation wording must be human-directed per `AGENTS.md`;
+   record the human direction in the `Contract-Approved-By` commit trailer.
 2. Implement the capability operations in an adapter or native step bindings for the new platform. `mockup.js`
    shows the engine surface and `mockup-web.js` shows the UI surface (layout/mode observations, check-offs,
    gaps/late, quick offset, editor/skip/add, pointer/touch drag/resize, chores, feedback/inbox/clipboard, undo/
@@ -233,7 +238,7 @@ When the iOS engine exists, register it in `implementations.json` with its own f
    scope, tier, notes) and run it. Steps stay in Contract vocabulary and avoid toolkit details; platform-specific
    observation helpers live in the adapter, never in features.
 4. Tag every scenario with obligation IDs from `CONTRACT.md` and publish coverage. New capabilities or bug fixes
-   add the obligation to `CONTRACT.md` first (with approval), then a tagged scenario (Rule 28).
+   add the obligation to `CONTRACT.md` first (with human direction), then a tagged scenario (Rule 28).
 
 ## Notes on the Gherkin subset
 
