@@ -178,9 +178,9 @@ module.exports = function registerWebSteps(define) {
     assert.ok(info.cards.length >= 16, 'timeline should render the sample day');
   });
 
-  define(/^the phone (Today|Template) timeline labels hours 9 through 7 without AM or PM and shows 15-minute tick marks$/, async (world, scope) => {
+  define(/^the phone (Today|Template) timeline labels hours 8 through 8 without AM or PM and shows 15-minute tick marks$/, async (world, scope) => {
     const info = await world.adapter.phoneLayoutChecks(scope.toLowerCase());
-    assert.deepEqual(info.hourTexts, ['9', '10', '11', '12', '1', '2', '3', '4', '5', '6', '7']);
+    assert.deepEqual(info.hourTexts, ['8', '9', '10', '11', '12', '1', '2', '3', '4', '5', '6', '7', '8']);
     assert.equal(info.hasQuarterTicks, true, '15-minute quarter ticks and half-hour lines should be present');
   });
 

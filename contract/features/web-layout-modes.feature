@@ -19,13 +19,13 @@ Feature: Browser UI layout, modes, and now-centered timeline
   Scenario: Phone Today and Template timelines render like the iPad with lane columns, 15-minute gutter, icons, and no card times
     Given the sample Wednesday school day is in progress at 9:52 AM
     Then the phone Today timeline shows side-by-side Locke and Ed columns with shared events spanning both columns
-    And the phone Today timeline labels hours 9 through 7 without AM or PM and shows 15-minute tick marks
+    And the phone Today timeline labels hours 8 through 8 without AM or PM and shows 15-minute tick marks
     And the phone Today event cards omit clock times and show titles plus pin icons
     And the phone Today event cards also show check icons for completed blocks
     And the phone Today timeline shows a now line
     When the parent opens the phone Template tab
     Then the phone Template timeline shows side-by-side Locke and Ed columns with shared events spanning both columns
-    And the phone Template timeline labels hours 9 through 7 without AM or PM and shows 15-minute tick marks
+    And the phone Template timeline labels hours 8 through 8 without AM or PM and shows 15-minute tick marks
     And the phone Template event cards omit clock times and show titles plus pin icons
     And the phone Template timeline does not show a now line
 

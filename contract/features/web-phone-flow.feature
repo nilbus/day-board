@@ -131,11 +131,16 @@ Feature: Browser UI phone drag and resize flow
     And Ed's Piano is fixed from 2:00 PM to 2:30 PM
     And the schedule is valid
     When the parent drags the Everyone event Family Hike to 5:00 PM
+    Then the operation succeeds
+    And Family Hike is an Everyone event from 5:00 PM to 6:00 PM
+    And Star Wars is an Everyone event from 6:00 PM to 8:00 PM
+    And the schedule is valid
+    When the parent drags the Everyone event Family Hike to 5:15 PM
     Then the operation is refused
     And the last drag was marked invalid with the label "can’t drop"
     And the phone shows the refusal toast "past the end of the schedule"
-    And Family Hike is an Everyone event from 11:30 AM to 12:30 PM
-    And Star Wars is an Everyone event from 3:15 PM to 5:15 PM
+    And Family Hike is an Everyone event from 5:00 PM to 6:00 PM
+    And Star Wars is an Everyone event from 6:00 PM to 8:00 PM
     And the schedule is valid
 
   @FLOW-2
